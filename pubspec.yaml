@@ -1,5 +1,5 @@
 name: darkchess
-description: DarkChess - offline chess vs Dark Chess AI, move analysis and Supabase multiplayer.
+description: DarkChess - offline chess vs Dark Chess AI, move analysis, Firebase multiplayer and tournaments.
 publish_to: "none"
 version: 3.0.0+3000
 
@@ -14,8 +14,11 @@ dependencies:
   flutter_svg: ^2.0.10+1
   audioplayers: ^6.0.0
   stockfish: ^1.6.0
-  supabase_flutter: ^2.5.0
   google_sign_in: ^6.2.1
+  firebase_core: ^5.0.0
+  firebase_auth: ^7.0.0
+  cloud_firestore: ^7.0.0
+  firebase_database: ^13.0.0
 
 dev_dependencies:
   flutter_test:

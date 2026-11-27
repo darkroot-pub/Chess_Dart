@@ -4,7 +4,7 @@ import '../../app/app.dart';
 import '../../core/theme/app_theme.dart';
 import '../../providers/app_state.dart';
 import '../../services/chess_service/chess_game.dart';
-import '../../services/multiplayer_service/supabase_service.dart';
+import '../../services/multiplayer_service/firebase_service.dart';
 import '../../services/stockfish_service/engine_service.dart';
 
 class SplashScreen extends StatefulWidget {
@@ -27,8 +27,8 @@ class _SplashScreenState extends State<SplashScreen> with SingleTickerProviderSt
     final t0 = DateTime.now();
     try {
       await app.init();
-      await SupabaseService.instance.init();
-      app.attachSupabase();
+      await FirebaseService.instance.init();
+      app.attachFirebase();
     } catch (_) {}
     EngineService.instance.init(); // warm up the AI engine in the background
     final left = 1800 - DateTime.now().difference(t0).inMilliseconds;

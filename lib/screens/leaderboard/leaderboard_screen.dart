@@ -2,7 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../../core/theme/app_theme.dart';
 import '../../providers/app_state.dart';
-import '../../services/multiplayer_service/supabase_service.dart';
+import '../../services/multiplayer_service/firebase_service.dart';
 import '../../widgets/cards/common.dart';
 
 class LeaderboardScreen extends StatefulWidget {
@@ -15,7 +15,7 @@ class _LeaderboardScreenState extends State<LeaderboardScreen> {
   bool friends = false, loading = false;
   String? error;
   List<Map<String, dynamic>> rows = [];
-  final sb = SupabaseService.instance;
+  final sb = FirebaseService.instance;
 
   @override
   void initState() {
@@ -28,9 +28,9 @@ class _LeaderboardScreenState extends State<LeaderboardScreen> {
     setState(() { loading = true; error = null; });
     try {
       rows = await sb.leaderboard(friends: friends);
-      rows.sort((a, b) => (b['rating'] as int).compareTo(a['rating'] as int));
+      rows.sort((a, b) => ((b['rating'] ?? 0) as num).compareTo((a['rating'] ?? 0) as num));
     } catch (e) {
-      error = '$e';
+      error = FirebaseService.friendly(e);
     }
     if (mounted) setState(() => loading = false);
   }
@@ -82,7 +82,7 @@ class _LeaderboardScreenState extends State<LeaderboardScreen> {
         for (int k = 0; k < 3; k++)
           Expanded(
             child: Column(mainAxisSize: MainAxisSize.min, children: [
-              Avatar('${top[order[k]]['username']}', size: k == 1 ? 54 : 44),
+              Avatar('${top[order[k]]['username']}', size: k == 1 ? 54 : 44, url: top[order[k]]['avatarUrl'] as String?),
               const SizedBox(height: 4),
               Text('${top[order[k]]['username']}', maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 13)),
               Text('${top[order[k]]['rating']}', style: const TextStyle(color: C.text2, fontSize: 12, fontWeight: FontWeight.w700)),
@@ -111,7 +111,7 @@ class _LeaderboardScreenState extends State<LeaderboardScreen> {
         Builder(builder: (_) {
           final r = rest[j];
           final i = j + offset;
-          final me = r['id'] == sb.user!.id;
+          final me = r['id'] == sb.uid;
           return Padding(
             padding: const EdgeInsets.symmetric(horizontal: 16),
             child: AppCard(
@@ -119,7 +119,7 @@ class _LeaderboardScreenState extends State<LeaderboardScreen> {
               child: Row(children: [
                 CircleAvatar(radius: 14, backgroundColor: C.softBlue, child: Text('${i + 1}', style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w800, color: C.text))),
                 const SizedBox(width: 10),
-                Avatar(r['username'] ?? '?', size: 34),
+                Avatar('${r['username'] ?? '?'}', size: 34, url: r['avatarUrl'] as String?),
                 const SizedBox(width: 10),
                 Expanded(child: Text('${r['username']}${me ? ' (you)' : ''}', style: TextStyle(fontWeight: me ? FontWeight.w800 : FontWeight.w600, color: me ? C.primary : C.text))),
                 Text('${r['rating']}', style: const TextStyle(fontWeight: FontWeight.w800)),

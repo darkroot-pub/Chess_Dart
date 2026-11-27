@@ -3,7 +3,8 @@ import 'package:flutter/material.dart';
 import '../../core/constants/constants.dart';
 import '../../core/theme/app_theme.dart';
 import '../../services/multiplayer_service/challenge_service.dart';
-import '../../services/multiplayer_service/supabase_service.dart';
+import '../../services/multiplayer_service/firebase_service.dart';
+import '../../services/multiplayer_service/realtime_service.dart';
 import '../../widgets/cards/common.dart';
 
 /// Bottom sheet: pick a time control and send a challenge to [toId].
@@ -40,7 +41,7 @@ Future<void> showChallengeSheet(BuildContext context, String toId, String name) 
               await ChallengeService.instance.send(toId, kTimeControls[tc].minutes, kTimeControls[tc].inc);
               if (context.mounted) snack(context, 'Challenge sent to $name. Waiting for a reply…');
             } catch (e) {
-              if (context.mounted) snack(context, '$e');
+              if (context.mounted) snack(context, FirebaseService.friendly(e));
             }
           },
         ),
@@ -56,7 +57,8 @@ class FriendsScreen extends StatefulWidget {
 }
 
 class _FriendsScreenState extends State<FriendsScreen> {
-  final sb = SupabaseService.instance;
+  final sb = FirebaseService.instance;
+  Map<String, bool> _on = {};
   List<Map<String, dynamic>> friends = [];
   bool loading = true;
   String? error;
@@ -75,21 +77,17 @@ class _FriendsScreenState extends State<FriendsScreen> {
     super.dispose();
   }
 
-  bool _online(Map<String, dynamic> p) {
-    final ls = DateTime.tryParse('${p['last_seen']}');
-    return ls != null && DateTime.now().toUtc().difference(ls.toUtc()).inMinutes < 3;
-  }
+  bool _online(Map<String, dynamic> p) => _on[p['id']] == true;
 
   Future<void> _load() async {
-    final uid = sb.user?.id;
+    final uid = sb.uid;
     if (uid == null) return;
     try {
-      final f = await sb.client.from('friendships').select('friend_id').eq('user_id', uid);
-      final ids = List<Map<String, dynamic>>.from(f).map((e) => e['friend_id'] as String).toList();
+      final ids = await sb.friendIds();
       var list = <Map<String, dynamic>>[];
       if (ids.isNotEmpty) {
-        final r = await sb.client.from('profiles').select('id,username,rating,games_played,last_seen,avatar_url').inFilter('id', ids);
-        list = List<Map<String, dynamic>>.from(r);
+        list = (await sb.profilesByIds(ids)).values.toList();
+        _on = await RealtimeService.instance.onlineMap(ids);
         list.sort((a, b) {
           final o = (_online(b) ? 1 : 0) - (_online(a) ? 1 : 0);
           return o != 0 ? o : '${a['username']}'.toLowerCase().compareTo('${b['username']}'.toLowerCase());
@@ -97,7 +95,7 @@ class _FriendsScreenState extends State<FriendsScreen> {
       }
       if (mounted) setState(() { friends = list; loading = false; error = null; });
     } catch (e) {
-      if (mounted) setState(() { loading = false; error = '$e'; });
+      if (mounted) setState(() { loading = false; error = FirebaseService.friendly(e); });
     }
   }
 
@@ -117,16 +115,16 @@ class _FriendsScreenState extends State<FriendsScreen> {
       if (mounted) snack(context, 'Friend added');
       _load();
     } catch (e) {
-      if (mounted) snack(context, '$e');
+      if (mounted) snack(context, FirebaseService.friendly(e));
     }
   }
 
   Future<void> _remove(Map<String, dynamic> p) async {
     try {
-      await sb.client.from('friendships').delete().eq('user_id', sb.user!.id).eq('friend_id', p['id']);
+      await sb.removeFriend(p['id'] as String);
       _load();
     } catch (e) {
-      if (mounted) snack(context, '$e');
+      if (mounted) snack(context, FirebaseService.friendly(e));
     }
   }
 
@@ -149,7 +147,7 @@ class _FriendsScreenState extends State<FriendsScreen> {
                       AppCard(
                         padding: const EdgeInsets.all(10),
                         child: Row(children: [
-                          Avatar('${p['username']}', size: 44, url: p['avatar_url'] as String?),
+                          Avatar('${p['username']}', size: 44, url: p['avatarUrl'] as String?),
                           const SizedBox(width: 10),
                           Expanded(
                             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [

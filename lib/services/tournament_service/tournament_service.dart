@@ -1,0 +1,371 @@
+import 'dart:math';
+import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:firebase_core/firebase_core.dart' show FirebaseException;
+import '../multiplayer_service/firebase_service.dart';
+import '../multiplayer_service/game_service.dart';
+import 'tournament_logic.dart';
+
+export 'tournament_logic.dart';
+
+DateTime? _ts(dynamic v) => v is Timestamp ? v.toDate() : null;
+int _int(dynamic v, [int d = 0]) => v is num ? v.toInt() : d;
+
+/// `tournaments/{code}`. The document id is the 6-character join code people share.
+class Tournament {
+  final String id, name, description, hostId, hostName, status, visibility;
+  final TFormat format;
+  final int minutes, incSec, maxPlayers, playerCount, rounds, currentRound;
+  final DateTime? startsAt, createdAt;
+  final String? winnerId, winnerName;
+
+  const Tournament({
+    required this.id, required this.name, required this.description, required this.hostId, required this.hostName,
+    required this.status, required this.visibility, required this.format, required this.minutes, required this.incSec,
+    required this.maxPlayers, required this.playerCount, required this.rounds, required this.currentRound,
+    this.startsAt, this.createdAt, this.winnerId, this.winnerName,
+  });
+
+  bool get inRegistration => status == 'registration';
+  bool get running => status == 'running';
+  bool get finished => status == 'finished';
+  bool get cancelled => status == 'cancelled';
+  bool get isPublic => visibility == 'public';
+  String get timeLabel => '$minutes min${incSec > 0 ? ' + $incSec' : ''}';
+  bool get full => playerCount >= maxPlayers;
+
+  static Tournament fromDoc(DocumentSnapshot<Map<String, dynamic>> d) {
+    final m = d.data() ?? {};
+    return Tournament(
+      id: d.id,
+      name: '${m['name'] ?? 'Tournament'}',
+      description: '${m['description'] ?? ''}',
+      hostId: '${m['hostId'] ?? ''}',
+      hostName: '${m['hostName'] ?? ''}',
+      status: '${m['status'] ?? 'registration'}',
+      visibility: '${m['visibility'] ?? 'public'}',
+      format: TFormatX.parse(m['format'] as String?),
+      minutes: _int(m['minutes'], 5),
+      incSec: _int(m['incSec']),
+      maxPlayers: _int(m['maxPlayers'], 16),
+      playerCount: _int(m['playerCount']),
+      rounds: _int(m['rounds'], 3),
+      currentRound: _int(m['currentRound']),
+      startsAt: _ts(m['startsAt']),
+      createdAt: _ts(m['createdAt']),
+      winnerId: m['winnerId'] as String?,
+      winnerName: m['winnerName'] as String?,
+    );
+  }
+}
+
+/// `tournaments/{id}/players/{uid}`
+class TPlayer {
+  final String id, name, avatarUrl;
+  final int rating;
+  const TPlayer(this.id, this.name, this.rating, this.avatarUrl);
+  PlayerRef get ref => PlayerRef(id, name, rating);
+  static TPlayer fromDoc(DocumentSnapshot<Map<String, dynamic>> d) {
+    final m = d.data() ?? {};
+    return TPlayer(d.id, '${m['name'] ?? 'Player'}', _int(m['rating'], 1200), '${m['avatarUrl'] ?? ''}');
+  }
+}
+
+/// `tournaments/{id}/pairings/r{round}_b{board}`
+class TPairing {
+  final String id, whiteName;
+  final String? blackName, gameId, reportedBy;
+  final bool disputed;
+  final PairingRec rec;
+  const TPairing(this.id, this.rec, this.whiteName, this.blackName, this.gameId, this.reportedBy, this.disputed);
+
+  int get round => rec.round;
+  int get board => rec.board;
+  String get white => rec.white;
+  String? get black => rec.black;
+  String? get result => rec.result;
+  bool get isBye => rec.isBye;
+
+  static TPairing fromDoc(DocumentSnapshot<Map<String, dynamic>> d) {
+    final m = d.data() ?? {};
+    final rec = PairingRec(
+      round: _int(m['round']), board: _int(m['board']), white: '${m['white']}',
+      black: m['black'] as String?, result: m['result'] as String?,
+    );
+    return TPairing(d.id, rec, '${m['whiteName'] ?? '?'}', m['blackName'] as String?, m['gameId'] as String?,
+        m['reportedBy'] as String?, m['disputed'] == true);
+  }
+}
+
+/// Tournament hosting: Cloud Firestore keeps the tournament, players, pairings and results; the games themselves are
+/// ordinary Realtime Database games (see [GameService]) created by the host with a `tid` field.
+class TournamentService {
+  static final TournamentService instance = TournamentService._();
+  TournamentService._();
+
+  FirebaseFirestore get db => FirebaseFirestore.instance;
+  FirebaseService get fb => FirebaseService.instance;
+  GameService get _games => GameService.instance;
+  CollectionReference<Map<String, dynamic>> get _col => db.collection('tournaments');
+  String get _uid => fb.uid ?? (throw 'Not signed in');
+
+  static const _alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+
+  // ------------------------------------------------------------------ streams
+  Stream<List<Tournament>> watchPublic() => _col
+      .where('visibility', isEqualTo: 'public')
+      .orderBy('createdAt', descending: true)
+      .limit(60)
+      .snapshots()
+      .map((s) => s.docs.map(Tournament.fromDoc).toList());
+
+  Stream<List<Tournament>> watchHosted(String uid) => _col
+      .where('hostId', isEqualTo: uid)
+      .orderBy('createdAt', descending: true)
+      .limit(60)
+      .snapshots()
+      .map((s) => s.docs.map(Tournament.fromDoc).toList());
+
+  /// Tournaments the user has joined (newest first, at most 30).
+  Future<List<Tournament>> joined(String uid) async {
+    final r = await db.collection('users').doc(uid).collection('joined').orderBy('joinedAt', descending: true).limit(30).get();
+    final out = <Tournament>[];
+    await Future.wait(r.docs.map((d) async {
+      try {
+        final t = await _col.doc(d.id).get();
+        if (t.exists) out.add(Tournament.fromDoc(t));
+      } catch (_) {}
+    }));
+    out.sort((a, b) => (b.createdAt ?? DateTime(2000)).compareTo(a.createdAt ?? DateTime(2000)));
+    return out;
+  }
+
+  Stream<Tournament?> watch(String id) => _col.doc(id).snapshots().map((d) => d.exists ? Tournament.fromDoc(d) : null);
+
+  Stream<List<TPlayer>> watchPlayers(String id) => _col.doc(id).collection('players').snapshots().map((s) {
+        final l = s.docs.map(TPlayer.fromDoc).toList()..sort((a, b) => b.rating.compareTo(a.rating));
+        return l;
+      });
+
+  Stream<List<TPairing>> watchPairings(String id) => _col.doc(id).collection('pairings').snapshots().map((s) {
+        final l = s.docs.map(TPairing.fromDoc).toList()
+          ..sort((a, b) {
+            final c = a.round.compareTo(b.round);
+            return c != 0 ? c : a.board.compareTo(b.board);
+          });
+        return l;
+      });
+
+  Future<Tournament?> find(String code) async {
+    final d = await _col.doc(code.trim().toUpperCase()).get();
+    return d.exists ? Tournament.fromDoc(d) : null;
+  }
+
+  // ------------------------------------------------------------------ create / join / leave
+  Future<String> create({
+    required String name,
+    required String description,
+    required TFormat format,
+    required int minutes,
+    required int incSec,
+    required int rounds,
+    required int maxPlayers,
+    required DateTime startsAt,
+    required bool isPublic,
+  }) async {
+    final prof = await fb.myProfile();
+    final host = '${prof?['username'] ?? 'Host'}';
+    final rnd = Random.secure();
+    for (var i = 0; i < 8; i++) {
+      final code = List.generate(6, (_) => _alphabet[rnd.nextInt(_alphabet.length)]).join();
+      if (!await _games.claimTournamentId(code)) continue; // id already used by another host
+      try {
+        await _col.doc(code).set({
+          'name': name,
+          'description': description,
+          'hostId': _uid,
+          'hostName': host,
+          'format': format.key,
+          'minutes': minutes,
+          'incSec': incSec,
+          'rounds': rounds,
+          'maxPlayers': maxPlayers,
+          'playerCount': 0,
+          'currentRound': 0,
+          'status': 'registration',
+          'visibility': isPublic ? 'public' : 'private',
+          'startsAt': Timestamp.fromDate(startsAt),
+          'createdAt': FieldValue.serverTimestamp(),
+        });
+        return code;
+      } on FirebaseException catch (e) {
+        if (e.code != 'permission-denied') rethrow;
+      }
+    }
+    throw 'Could not create the tournament. Is firestore.rules deployed? (see FIREBASE_SETUP.md)';
+  }
+
+  Future<void> join(Tournament t) async {
+    final uid = _uid;
+    final prof = await fb.myProfile();
+    if (prof == null) throw 'Create your profile first (sign in again).';
+    final batch = db.batch();
+    batch.set(_col.doc(t.id).collection('players').doc(uid), {
+      'name': prof['username'],
+      'rating': prof['rating'] ?? 1200,
+      'avatarUrl': prof['avatarUrl'] ?? '',
+      'joinedAt': FieldValue.serverTimestamp(),
+    });
+    batch.update(_col.doc(t.id), {'playerCount': FieldValue.increment(1)});
+    batch.set(db.collection('users').doc(uid).collection('joined').doc(t.id), {'name': t.name, 'joinedAt': FieldValue.serverTimestamp()});
+    try {
+      await batch.commit();
+    } on FirebaseException catch (e) {
+      if (e.code == 'permission-denied') throw 'Could not join (the tournament may be full, already started, or you already joined).';
+      rethrow;
+    }
+  }
+
+  Future<void> leave(Tournament t) async {
+    final uid = _uid;
+    final batch = db.batch();
+    batch.delete(_col.doc(t.id).collection('players').doc(uid));
+    batch.update(_col.doc(t.id), {'playerCount': FieldValue.increment(-1)});
+    batch.delete(db.collection('users').doc(uid).collection('joined').doc(t.id));
+    await batch.commit();
+  }
+
+  /// Host removes a player before the start.
+  Future<void> kick(Tournament t, String playerId) async {
+    final batch = db.batch();
+    batch.delete(_col.doc(t.id).collection('players').doc(playerId));
+    batch.update(_col.doc(t.id), {'playerCount': FieldValue.increment(-1)});
+    await batch.commit();
+  }
+
+  // ------------------------------------------------------------------ running a tournament (host)
+  static String pairingId(int round, int board) => 'r${round}_b${board.toString().padLeft(2, '0')}';
+
+  List<PairingRec> _recs(List<TPairing> l) => l.map((p) => p.rec).toList();
+
+  Future<void> _writeRound(Tournament t, List<PairingRec> pairs, List<TPlayer> players) async {
+    final names = {for (final p in players) p.id: p.name};
+    final docs = await Future.wait(pairs.map((g) async {
+      String? gid;
+      if (!g.isBye) {
+        gid = await _games.createTournamentGame(tid: t.id, white: g.white, black: g.black!, minutes: t.minutes, incSec: t.incSec);
+      }
+      return {
+        'round': g.round,
+        'board': g.board,
+        'white': g.white,
+        'whiteName': names[g.white] ?? '?',
+        'black': g.black,
+        'blackName': g.black == null ? null : (names[g.black!] ?? '?'),
+        'gameId': gid,
+        'result': g.result,
+        'reportedBy': g.isBye ? 'system' : null,
+        'disputed': false,
+        'createdAt': FieldValue.serverTimestamp(),
+      };
+    }));
+    final batch = db.batch();
+    for (final d in docs) {
+      batch.set(_col.doc(t.id).collection('pairings').doc(pairingId(d['round'] as int, d['board'] as int)), d);
+    }
+    await batch.commit();
+  }
+
+  Future<void> start(Tournament t, List<TPlayer> players) async {
+    if (players.length < 2) throw 'You need at least 2 players to start.';
+    final rounds = totalRounds(t.format, players.length, t.rounds);
+    final pairs = pairingsFor(t.format, players.map((p) => p.ref).toList(), [], 1);
+    if (pairs == null || pairs.isEmpty) throw 'Could not create pairings.';
+    await _writeRound(t, pairs, players);
+    await _col.doc(t.id).update({'status': 'running', 'currentRound': 1, 'rounds': rounds, 'startedAt': FieldValue.serverTimestamp()});
+  }
+
+  /// Pairs and starts the next round, or finishes the tournament after the last one.
+  Future<void> nextRound(Tournament t, List<TPlayer> players, List<TPairing> all) async {
+    final cur = t.currentRound;
+    final recs = _recs(all);
+    if (!roundComplete(t.format, recs.where((g) => g.round == cur).toList())) {
+      throw t.format == TFormat.knockout
+          ? 'Every game of round $cur needs a decisive result (settle drawn games by tapping them).'
+          : 'Every game of round $cur needs a result first.';
+    }
+    if (cur >= t.rounds) return finish(t, players, all);
+    final next = pairingsFor(t.format, players.map((p) => p.ref).toList(), recs, cur + 1);
+    if (next == null || next.isEmpty) throw 'Could not create pairings for round ${cur + 1}.';
+    await _writeRound(t, next, players);
+    await _col.doc(t.id).update({'currentRound': cur + 1});
+  }
+
+  Future<void> finish(Tournament t, List<TPlayer> players, List<TPairing> all) async {
+    final st = computeStandings(players.map((p) => p.ref).toList(), _recs(all));
+    final top = st.isEmpty ? null : st.first;
+    await _col.doc(t.id).update({
+      'status': 'finished',
+      'winnerId': top?.id,
+      'winnerName': top?.name,
+      'finishedAt': FieldValue.serverTimestamp(),
+    });
+  }
+
+  Future<void> cancel(Tournament t) => _col.doc(t.id).update({'status': 'cancelled'});
+
+  /// Host: sets or corrects the result of one game (forfeits, drawn knockout games, disputes). null clears it.
+  Future<void> setResult(String tid, String pairingDocId, String? result) =>
+      _col.doc(tid).collection('pairings').doc(pairingDocId).update({'result': result, 'reportedBy': result == null ? null : 'host', 'disputed': false});
+
+  /// Host: copies the outcome of every finished game into its pairing (covers players whose app closed too early).
+  Future<int> syncFromGames(String tid, List<TPairing> pairings) async {
+    var n = 0;
+    for (final p in pairings.where((p) => !p.isBye && p.result == null && p.gameId != null)) {
+      try {
+        final g = await _games.fetch(p.gameId!);
+        if (g != null && g.finished && g.result != null) {
+          await _col.doc(tid).collection('pairings').doc(p.id).update({'result': g.result, 'reportedBy': 'host', 'disputed': false});
+          n++;
+        }
+      } catch (_) {}
+    }
+    return n;
+  }
+
+  /// Host: compares the recorded result of each game with what actually happened in the game.
+  Future<List<String>> verify(List<TPairing> pairings) async {
+    final out = <String>[];
+    for (final p in pairings.where((p) => !p.isBye && p.result != null && p.gameId != null)) {
+      try {
+        final g = await _games.fetch(p.gameId!);
+        if (g == null || !g.finished) {
+          out.add('R${p.round} #${p.board} ${p.whiteName} - ${p.blackName}: recorded ${p.result}, but the game was not finished online (forfeit or host decision?)');
+        } else if (g.result != p.result) {
+          out.add('R${p.round} #${p.board} ${p.whiteName} - ${p.blackName}: recorded ${p.result}, game says ${g.result}');
+        }
+      } catch (_) {}
+    }
+    return out;
+  }
+
+  // ------------------------------------------------------------------ results (players)
+  /// Called when a tournament game ends: stores the result in the pairing unless someone already did.
+  Future<void> reportFromGame(OnlineGame g) async {
+    final tid = g.tid;
+    final r = g.result;
+    if (tid == null || !g.finished || r == null) return;
+    final q = await _col.doc(tid).collection('pairings').where('gameId', isEqualTo: g.id).limit(1).get();
+    if (q.docs.isEmpty) return;
+    final d = q.docs.first;
+    if (d.data()['result'] != null) return;
+    try {
+      await d.reference.update({'result': r, 'reportedBy': _uid});
+    } on FirebaseException catch (_) {
+      // the opponent (or host) reported first: fine
+    }
+  }
+
+  /// A player disagrees with the recorded result; the host will see the flag.
+  Future<void> dispute(String tid, TPairing p) =>
+      _col.doc(tid).collection('pairings').doc(p.id).update({'disputed': true});
+}

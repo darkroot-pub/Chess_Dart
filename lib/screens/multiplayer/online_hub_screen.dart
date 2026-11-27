@@ -2,13 +2,15 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
-import 'package:supabase_flutter/supabase_flutter.dart' show AuthException;
 import '../../core/constants/constants.dart';
 import '../../core/theme/app_theme.dart';
-import '../../services/multiplayer_service/supabase_service.dart';
+import '../../services/multiplayer_service/firebase_service.dart';
+import '../../services/multiplayer_service/game_service.dart';
+import '../../services/multiplayer_service/realtime_service.dart';
 import '../../widgets/cards/common.dart';
 import '../../widgets/cards/ui_kit.dart';
 import '../../providers/app_state.dart';
+import '../tournament/tournaments_screen.dart';
 import 'friends_screen.dart';
 import 'online_game_screen.dart';
 
@@ -19,7 +21,7 @@ class OnlineHubScreen extends StatefulWidget {
 }
 
 class _OnlineHubScreenState extends State<OnlineHubScreen> {
-  final sb = SupabaseService.instance;
+  final sb = FirebaseService.instance;
   final email = TextEditingController(), pass = TextEditingController(), name = TextEditingController(), code = TextEditingController();
   bool busy = false, signUp = false;
   int tc = 4; // index into kTimeControls
@@ -34,8 +36,8 @@ class _OnlineHubScreenState extends State<OnlineHubScreen> {
     super.initState();
     try { email.text = context.read<AppState>().storage.lastEmail; } catch (_) {}
     if (sb.available) {
-      _authSub = sb.client.auth.onAuthStateChange.listen((d) {
-        if (d.session != null && mounted) { setState(() => error = null); _refresh(); }
+      _authSub = sb.authChanges.listen((u) {
+        if (mounted) { setState(() => error = null); if (u != null) _refresh(); }
       });
     }
     if (sb.available && sb.signedIn) _refresh();
@@ -52,11 +54,13 @@ class _OnlineHubScreenState extends State<OnlineHubScreen> {
   Future<void> _refresh() async {
     if (!sb.signedIn) return;
     try {
-      await sb.heartbeat();
-      final p = await sb.onlinePlayers();
+      final me = sb.uid;
+      final ids = (await RealtimeService.instance.onlineUids()).where((u) => u != me).toList();
+      final profs = await sb.profilesByIds(ids);
+      final p = profs.values.toList()..sort((a, b) => ((b['rating'] ?? 0) as num).compareTo((a['rating'] ?? 0) as num));
       if (mounted) setState(() => players = p);
     } catch (e) {
-      if (mounted) setState(() => error = 'Could not load players: $e');
+      if (mounted) setState(() => error = 'Could not load players: ${FirebaseService.friendly(e)}');
     }
   }
 
@@ -66,12 +70,12 @@ class _OnlineHubScreenState extends State<OnlineHubScreen> {
     try {
       await f();
     } catch (e) {
-      err = e is AuthException ? e.message : '$e';
+      err = FirebaseService.friendly(e);
     }
     if (mounted) setState(() { busy = false; if (err != null) error = err; });
   }
 
-  void _openGame(Map<String, dynamic> g) => Navigator.of(context).push(MaterialPageRoute(builder: (_) => OnlineGameScreen(gameId: g['id'])));
+  void _openGame(String id, {String? code}) => Navigator.of(context).push(MaterialPageRoute(builder: (_) => OnlineGameScreen(gameId: id, roomCode: code)));
 
   @override
   Widget build(BuildContext context) {
@@ -81,7 +85,7 @@ class _OnlineHubScreenState extends State<OnlineHubScreen> {
         body: EmptyState(
           icon: Icons.cloud_off,
           title: 'Online play is not configured',
-          message: sb.initError != null ? 'Could not connect to Supabase:\n${sb.initError}' : 'This build has no Supabase credentials. Offline games, puzzles and analysis still work.\n\nSee SETUP_SUPABASE.md to enable online play.',
+          message: sb.initError != null ? 'Could not connect to Firebase:\n${sb.initError}' : 'Firebase did not start. Offline games, puzzles and analysis still work.\n\nSee FIREBASE_SETUP.md to enable online play.',
         ),
       );
     }
@@ -124,11 +128,9 @@ class _OnlineHubScreenState extends State<OnlineHubScreen> {
         ElevatedButton(
           onPressed: busy ? null : () => _run(() async {
             if (signUp) {
-              final ok = await sb.signUp(email.text.trim(), pass.text, name.text.trim().isEmpty ? 'Player${DateTime.now().millisecond}' : name.text.trim());
-              if (!ok) {
-                if (mounted) setState(() { signUp = false; error = 'Account created. Please confirm your e-mail, then sign in.'; });
-                return;
-              }
+              final n = name.text.trim();
+              if (n.isNotEmpty && !FirebaseService.validName(n.replaceAll(' ', '_'))) throw 'Username must be 3-20 characters: letters, numbers, _ . -';
+              await sb.signUp(email.text.trim(), pass.text, n.isEmpty ? 'Player${DateTime.now().millisecond}' : n);
             } else {
               await sb.signIn(email.text.trim(), pass.text);
             }
@@ -138,6 +140,11 @@ class _OnlineHubScreenState extends State<OnlineHubScreen> {
           child: Text(signUp ? 'Create account' : 'Sign in'),
         ),
         TextButton(onPressed: () => setState(() => signUp = !signUp), child: Text(signUp ? 'I already have an account' : 'Create a new account')),
+        if (!signUp) TextButton(onPressed: busy ? null : () => _run(() async {
+          if (email.text.trim().isEmpty) throw 'Enter your e-mail first.';
+          await sb.sendPasswordReset(email.text.trim());
+          if (mounted) snack(context, 'Password reset e-mail sent');
+        }), child: const Text('Forgot password?')),
         const Divider(),
         OutlinedButton.icon(icon: const Icon(Icons.g_mobiledata, size: 28), label: const Text('Continue with Google'), onPressed: busy ? null : () => _run(() async { await sb.signInGoogle(); })),
         const SizedBox(height: 8),
@@ -160,19 +167,20 @@ class _OnlineHubScreenState extends State<OnlineHubScreen> {
             subtitle: 'Find an opponent instantly',
             height: 132,
             cta: busy ? 'Searching…' : 'Play',
-            onTap: () { if (!busy) _run(() async => _openGame(await sb.quickMatch(kTimeControls[tc].minutes, kTimeControls[tc].inc))); },
+            onTap: () { if (!busy) _run(() async => _openGame(await GameService.instance.quickMatch(kTimeControls[tc].minutes, kTimeControls[tc].inc))); },
           ),
+          NavTile(icon: Icons.emoji_events, color: C.warning, title: 'Tournaments', subtitle: 'Join or host Swiss, round-robin and knockout events', onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const TournamentsScreen()))),
           NavTile(icon: Icons.group, color: C.success, title: 'Friends & Challenges', subtitle: 'Challenge friends, get invitations', onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const FriendsScreen()))),
           AppCard(
             child: Column(children: [
               Row(children: [const IconBubble(Icons.group, color: C.secondary), const SizedBox(width: 12), const Expanded(child: Text('Play with Friends\nPrivate room with a code', style: TextStyle(fontWeight: FontWeight.w700)))]),
               const SizedBox(height: 10),
-              OutlinedButton(onPressed: busy ? null : () => _run(() async => _openGame(await sb.createRoom(kTimeControls[tc].minutes, kTimeControls[tc].inc))), child: const Text('Create private room')),
+              OutlinedButton(onPressed: busy ? null : () => _run(() async { final (id, rc) = await GameService.instance.createRoom(kTimeControls[tc].minutes, kTimeControls[tc].inc); _openGame(id, code: rc); }), child: const Text('Create private room')),
               const SizedBox(height: 8),
               Row(children: [
                 Expanded(child: TextField(controller: code, maxLength: 12, inputFormatters: [FilteringTextInputFormatter.allow(RegExp(r'[A-Za-z0-9]'))], textCapitalization: TextCapitalization.characters, decoration: const InputDecoration(labelText: 'Room code', isDense: true, counterText: '', border: OutlineInputBorder()))),
                 const SizedBox(width: 8),
-                FilledButton(onPressed: busy ? null : () => _run(() async => _openGame(await sb.joinRoom(code.text))), child: const Text('Join')),
+                FilledButton(onPressed: busy ? null : () => _run(() async => _openGame(await GameService.instance.joinRoom(code.text))), child: const Text('Join')),
               ]),
             ]),
           ),
@@ -185,9 +193,9 @@ class _OnlineHubScreenState extends State<OnlineHubScreen> {
             AppCard(
               padding: const EdgeInsets.all(10),
               child: Row(children: [
-                Avatar(p['username'] ?? '?', url: p['avatar_url'] as String?),
+                Avatar(p['username'] ?? '?', url: p['avatarUrl'] as String?),
                 const SizedBox(width: 10),
-                Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [Text(p['username'] ?? '?', style: const TextStyle(fontWeight: FontWeight.w700)), Text('(${p['rating']}) · ${p['games_played']} games', style: const TextStyle(color: C.text2, fontSize: 12))])),
+                Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [Text(p['username'] ?? '?', style: const TextStyle(fontWeight: FontWeight.w700)), Text('(${p['rating']}) · ${p['played'] ?? 0} games', style: const TextStyle(color: C.text2, fontSize: 12))])),
                 const Icon(Icons.circle, color: C.success, size: 10),
                 const SizedBox(width: 4),
                 const Text('Online', style: TextStyle(color: C.success, fontSize: 12)),
@@ -213,7 +221,7 @@ class _OnlineHubScreenState extends State<OnlineHubScreen> {
       await sb.addFriend(n);
       if (mounted) snack(context, 'Friend added');
     } catch (e) {
-      if (mounted) snack(context, '$e');
+      if (mounted) snack(context, FirebaseService.friendly(e));
     }
   }
 }

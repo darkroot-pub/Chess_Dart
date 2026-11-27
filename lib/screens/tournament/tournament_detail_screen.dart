@@ -1,0 +1,421 @@
+import 'dart:async';
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import '../../core/theme/app_theme.dart';
+import '../../services/multiplayer_service/firebase_service.dart';
+import '../../services/multiplayer_service/game_service.dart';
+import '../../services/tournament_service/tournament_service.dart';
+import '../../widgets/cards/common.dart';
+import '../../widgets/cards/ui_kit.dart';
+import '../multiplayer/online_game_screen.dart';
+import 'tournament_format.dart';
+
+/// One tournament: registration, live standings, pairings, and the host's controls.
+class TournamentDetailScreen extends StatefulWidget {
+  final String tournamentId;
+  const TournamentDetailScreen({super.key, required this.tournamentId});
+  @override
+  State<TournamentDetailScreen> createState() => _TournamentDetailScreenState();
+}
+
+class _TournamentDetailScreenState extends State<TournamentDetailScreen> {
+  final svc = TournamentService.instance;
+  final fb = FirebaseService.instance;
+  Tournament? t;
+  List<TPlayer> players = [];
+  List<TPairing> pairings = [];
+  bool loaded = false, notFound = false, busy = false, _ticking = false;
+  String? error;
+  int tab = 0; // 0 standings, 1 rounds, 2 players
+  final List<StreamSubscription<dynamic>> _subs = [];
+  Timer? _timer;
+
+  String get uid => fb.uid ?? '';
+  bool get isHost => t != null && t!.hostId == uid;
+  bool get joinedMe => players.any((p) => p.id == uid);
+
+  @override
+  void initState() {
+    super.initState();
+    final id = widget.tournamentId;
+    _subs.add(svc.watch(id).listen((x) {
+      if (!mounted) return;
+      setState(() { t = x; loaded = true; notFound = x == null; });
+    }, onError: (e) {
+      if (mounted) setState(() { loaded = true; error = FirebaseService.friendly(e); });
+    }));
+    _subs.add(svc.watchPlayers(id).listen((x) { if (mounted) setState(() => players = x); }, onError: (_) {}));
+    _subs.add(svc.watchPairings(id).listen((x) { if (mounted) setState(() => pairings = x); }, onError: (_) {}));
+    _timer = Timer.periodic(const Duration(seconds: 15), (_) => _syncTick());
+  }
+
+  @override
+  void dispose() {
+    for (final s in _subs) {
+      s.cancel();
+    }
+    _timer?.cancel();
+    super.dispose();
+  }
+
+  /// Keeps results flowing even when a player closed the app before their result was written.
+  Future<void> _syncTick() async {
+    final tt = t;
+    if (_ticking || tt == null || !tt.running || uid.isEmpty) return;
+    _ticking = true;
+    try {
+      if (isHost) {
+        await svc.syncFromGames(tt.id, pairings);
+      } else {
+        for (final p in pairings.where((p) => p.round == tt.currentRound && p.result == null && p.gameId != null && (p.white == uid || p.black == uid))) {
+          final g = await GameService.instance.fetch(p.gameId!);
+          if (g != null && g.finished) await svc.reportFromGame(g);
+        }
+      }
+    } catch (_) {
+    } finally {
+      _ticking = false;
+    }
+  }
+
+  Future<void> _run(Future<void> Function() f, {String? ok}) async {
+    setState(() { busy = true; error = null; });
+    try {
+      await f();
+      if (ok != null && mounted) snack(context, ok);
+    } catch (e) {
+      if (mounted) setState(() => error = FirebaseService.friendly(e));
+    }
+    if (mounted) setState(() => busy = false);
+  }
+
+  Future<bool> _confirm(String title, String msg, {String yes = 'Yes'}) async {
+    final r = await showDialog<bool>(
+      context: context,
+      builder: (d) => AlertDialog(
+        title: Text(title),
+        content: Text(msg),
+        actions: [TextButton(onPressed: () => Navigator.pop(d, false), child: const Text('Cancel')), FilledButton(onPressed: () => Navigator.pop(d, true), child: Text(yes))],
+      ),
+    );
+    return r == true;
+  }
+
+  void _openGame(String gameId) => Navigator.of(context).push(MaterialPageRoute(builder: (_) => OnlineGameScreen(gameId: gameId)));
+
+  List<PairingRec> get _recs => pairings.map((p) => p.rec).toList();
+  List<PairingRec> get _currentRound => _recs.where((g) => g.round == (t?.currentRound ?? 0)).toList();
+
+  // ------------------------------------------------------------------ actions
+  Future<void> _start() async {
+    final tt = t!;
+    final n = players.length;
+    final r = totalRounds(tt.format, n, tt.rounds);
+    final ok = await _confirm('Start tournament?', '$n players, ${tt.format.label}, $r round${r == 1 ? '' : 's'}. Nobody can join or leave afterwards.', yes: 'Start');
+    if (ok) _run(() => svc.start(tt, players));
+  }
+
+  Future<void> _next() async {
+    final tt = t!;
+    final last = tt.currentRound >= tt.rounds;
+    final ok = await _confirm(last ? 'Finish tournament?' : 'Start round ${tt.currentRound + 1}?', last ? 'Final standings are locked in.' : 'New pairings are created and every player gets their game.', yes: last ? 'Finish' : 'Start');
+    if (ok) _run(() => svc.nextRound(tt, players, pairings));
+  }
+
+  Future<void> _cancelTournament() async {
+    final ok = await _confirm('Cancel tournament?', 'It will be closed for everybody. This cannot be undone.');
+    if (ok) _run(() => svc.cancel(t!));
+  }
+
+  Future<void> _verify() async {
+    setState(() => busy = true);
+    List<String> issues = [];
+    try {
+      issues = await svc.verify(pairings);
+    } catch (e) {
+      error = FirebaseService.friendly(e);
+    }
+    if (!mounted) return;
+    setState(() => busy = false);
+    await showDialog<void>(
+      context: context,
+      builder: (d) => AlertDialog(
+        title: Text(issues.isEmpty ? 'All results match' : 'Check these results'),
+        content: SingleChildScrollView(child: Text(issues.isEmpty ? 'Every recorded result agrees with the finished online game.' : issues.join('\n\n'))),
+        actions: [TextButton(onPressed: () => Navigator.pop(d), child: const Text('OK'))],
+      ),
+    );
+  }
+
+  Future<void> _pairingMenu(TPairing p) async {
+    final tt = t!;
+    final mine = p.white == uid || p.black == uid;
+    final host = isHost;
+    await showSheet<void>(
+      context,
+      Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Text(p.isBye ? '${p.whiteName} (bye)' : '${p.whiteName}  vs  ${p.blackName}', style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w800)),
+        Text('Round ${p.round} · board ${p.board}${p.result != null ? ' · ${p.result}' : ''}', style: const TextStyle(color: C.text2)),
+        const SizedBox(height: 8),
+        if (p.gameId != null)
+          ListTile(
+            leading: const Icon(Icons.visibility_outlined),
+            title: Text(mine && p.result == null ? 'Open my game' : 'Watch the game'),
+            onTap: () { Navigator.pop(context); _openGame(p.gameId!); },
+          ),
+        if (host && !p.isBye && !tt.finished && !tt.cancelled) ...[
+          const Divider(),
+          const Padding(padding: EdgeInsets.only(bottom: 4), child: Text('Set result (host)', style: TextStyle(fontWeight: FontWeight.w800))),
+          for (final r in const [(kWhiteWin, 'White wins'), (kBlackWin, 'Black wins'), (kDrawResult, 'Draw')])
+            ListTile(
+              dense: true,
+              leading: Icon(p.result == r.$1 ? Icons.radio_button_checked : Icons.radio_button_off, color: C.primary),
+              title: Text('${r.$2}  (${r.$1})'),
+              onTap: () { Navigator.pop(context); _run(() => svc.setResult(tt.id, p.id, r.$1)); },
+            ),
+          if (p.result != null)
+            ListTile(dense: true, leading: const Icon(Icons.backspace_outlined, color: C.error), title: const Text('Clear result'), onTap: () { Navigator.pop(context); _run(() => svc.setResult(tt.id, p.id, null)); }),
+        ],
+        if (!host && mine && !p.isBye && p.result != null && !p.disputed && p.reportedBy != uid)
+          ListTile(
+            leading: const Icon(Icons.flag_outlined, color: C.error),
+            title: const Text('Dispute this result'),
+            subtitle: const Text('The host will see a warning and can correct it.'),
+            onTap: () { Navigator.pop(context); _run(() => svc.dispute(tt.id, p), ok: 'Dispute sent to the host'); },
+          ),
+      ]),
+    );
+  }
+
+  // ------------------------------------------------------------------ widgets
+  Widget _header(Tournament tt) => Container(
+        padding: const EdgeInsets.all(18),
+        decoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(24),
+          gradient: const LinearGradient(begin: Alignment.topLeft, end: Alignment.bottomRight, colors: [Color(0xFF0B1B4A), Color(0xFF2563EB)]),
+          boxShadow: const [BoxShadow(color: Color(0x442563EB), blurRadius: 20, offset: Offset(0, 8))],
+        ),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Row(children: [
+            Icon(formatIcon(tt.format), color: Colors.white70, size: 20),
+            const SizedBox(width: 8),
+            Expanded(child: Text('${tt.format.label} · ${tt.timeLabel}', style: const TextStyle(color: Colors.white70, fontWeight: FontWeight.w700))),
+            StatusChip(statusLabel(tt), Colors.white),
+          ]),
+          const SizedBox(height: 8),
+          Text(tt.name, style: const TextStyle(color: Colors.white, fontSize: 24, fontWeight: FontWeight.w900)),
+          if (tt.description.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 4), child: Text(tt.description, style: const TextStyle(color: Color(0xE6FFFFFF)))),
+          const SizedBox(height: 12),
+          Text('Hosted by ${tt.hostName} · ${tt.playerCount}/${tt.maxPlayers} players', style: const TextStyle(color: Colors.white70, fontSize: 13)),
+          Text('Starts ${fmtWhen(tt.startsAt)}', style: const TextStyle(color: Colors.white70, fontSize: 13)),
+          const SizedBox(height: 12),
+          InkWell(
+            borderRadius: BorderRadius.circular(12),
+            onTap: () { Clipboard.setData(ClipboardData(text: tt.id)); snack(context, 'Code copied. Share it with your players'); },
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+              decoration: BoxDecoration(color: Colors.white.withAlpha(36), borderRadius: BorderRadius.circular(12)),
+              child: Row(mainAxisSize: MainAxisSize.min, children: [
+                const Icon(Icons.vpn_key_outlined, color: Colors.white, size: 18),
+                const SizedBox(width: 8),
+                Text(tt.id, style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w900, letterSpacing: 3, fontSize: 18)),
+                const SizedBox(width: 10),
+                const Icon(Icons.copy, color: Colors.white70, size: 16),
+              ]),
+            ),
+          ),
+        ]),
+      );
+
+  Widget _banner(IconData icon, Color color, String title, String sub, {Widget? action}) => AppCard(
+        child: Row(children: [
+          IconBubble(icon, color: color),
+          const SizedBox(width: 12),
+          Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text(title, style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 15)),
+            if (sub.isNotEmpty) Text(sub, style: const TextStyle(color: C.text2, fontSize: 12.5)),
+          ])),
+          if (action != null) action,
+        ]),
+      );
+
+  Widget _myAction(Tournament tt) {
+    if (tt.cancelled) return _banner(Icons.cancel_outlined, C.error, 'Tournament cancelled', 'The host closed this tournament.');
+    if (tt.finished) {
+      return _banner(Icons.emoji_events, C.warning, tt.winnerName != null ? 'Winner: ${tt.winnerName}' : 'Tournament finished', 'See the final standings below.');
+    }
+    if (tt.inRegistration) {
+      if (joinedMe) {
+        return _banner(Icons.check_circle, C.success, 'You are in!', 'Waiting for the host to start.',
+            action: TextButton(onPressed: busy ? null : () => _run(() => svc.leave(tt)), child: const Text('Leave')));
+      }
+      if (tt.full) return _banner(Icons.group_off, C.text2, 'Tournament is full', '');
+      return AppCard(child: ElevatedButton.icon(onPressed: busy ? null : () => _run(() => svc.join(tt), ok: 'You joined ${tt.name}'), icon: const Icon(Icons.login), label: const Text('Join tournament')));
+    }
+    // running
+    if (!joinedMe) return _banner(Icons.visibility_outlined, C.text2, 'Spectating', 'Tap any pairing to watch a game.');
+    final mine = pairings.where((p) => p.round == tt.currentRound && (p.white == uid || p.black == uid)).toList();
+    if (mine.isEmpty) return _banner(Icons.hourglass_empty, C.text2, 'No game this round', 'Wait for the next round.');
+    final p = mine.first;
+    if (p.isBye) return _banner(Icons.free_breakfast_outlined, C.success, 'Bye this round', 'You score 1 point without playing.');
+    final opp = p.white == uid ? p.blackName : p.whiteName;
+    if (p.result == null && p.gameId != null) {
+      return AppCard(
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Text('Round ${p.round}: you vs $opp', style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 15.5)),
+          Text('You play ${p.white == uid ? 'White' : 'Black'}. The clock starts after White\'s first move.', style: const TextStyle(color: C.text2, fontSize: 12.5)),
+          const SizedBox(height: 10),
+          ElevatedButton.icon(onPressed: () => _openGame(p.gameId!), icon: const Icon(Icons.play_arrow_rounded), label: const Text('Play your game')),
+        ]),
+      );
+    }
+    return _banner(Icons.flag_circle_outlined, C.primary, 'Round ${p.round}: ${p.result ?? 'waiting'} vs $opp', p.disputed ? 'Disputed: the host will decide.' : 'Waiting for the next round.');
+  }
+
+  Widget _hostPanel(Tournament tt) {
+    if (tt.finished || tt.cancelled) return const SizedBox.shrink();
+    final cur = _currentRound;
+    final done = cur.where((g) => g.isBye || g.result != null).length;
+    final complete = tt.running && roundComplete(tt.format, cur);
+    final last = tt.currentRound >= tt.rounds;
+    return AppCard(
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        const Row(children: [Icon(Icons.admin_panel_settings_outlined, color: C.primary), SizedBox(width: 8), Text('Host controls', style: TextStyle(fontWeight: FontWeight.w900, fontSize: 16))]),
+        const SizedBox(height: 10),
+        if (tt.inRegistration) ...[
+          Text('${players.length} player${players.length == 1 ? '' : 's'} registered. You need at least 2.', style: const TextStyle(color: C.text2)),
+          const SizedBox(height: 8),
+          ElevatedButton.icon(onPressed: busy || players.length < 2 ? null : _start, icon: const Icon(Icons.flag), label: const Text('Start tournament')),
+        ],
+        if (tt.running) ...[
+          Text('Round ${tt.currentRound} of ${tt.rounds}: $done/${cur.length} games decided', style: const TextStyle(color: C.text2)),
+          if (tt.format == TFormat.knockout && cur.any((g) => g.result == kDrawResult))
+            const Padding(padding: EdgeInsets.only(top: 4), child: Text('A knockout game ended in a draw: tap it and set the winner.', style: TextStyle(color: C.warning, fontWeight: FontWeight.w700, fontSize: 12.5))),
+          if (cur.any((g) => false)) const SizedBox.shrink(),
+          if (pairings.any((p) => p.disputed))
+            const Padding(padding: EdgeInsets.only(top: 4), child: Text('A player disputed a result. Tap the flagged game to correct it.', style: TextStyle(color: C.error, fontWeight: FontWeight.w700, fontSize: 12.5))),
+          const SizedBox(height: 8),
+          ElevatedButton.icon(
+            onPressed: busy || !complete ? null : _next,
+            icon: Icon(last ? Icons.emoji_events : Icons.skip_next_rounded),
+            label: Text(last ? 'Finish tournament' : 'Start round ${tt.currentRound + 1}'),
+          ),
+          const SizedBox(height: 6),
+          Row(children: [
+            Expanded(child: OutlinedButton.icon(onPressed: busy ? null : () => _run(() async { final n = await svc.syncFromGames(tt.id, pairings); if (mounted) snack(context, n == 0 ? 'Nothing new to sync' : 'Synced $n result${n == 1 ? '' : 's'}'); }), icon: const Icon(Icons.sync), label: const Text('Sync'))),
+            const SizedBox(width: 8),
+            Expanded(child: OutlinedButton.icon(onPressed: busy ? null : _verify, icon: const Icon(Icons.fact_check_outlined), label: const Text('Verify'))),
+          ]),
+        ],
+        TextButton.icon(onPressed: busy ? null : _cancelTournament, icon: const Icon(Icons.cancel_outlined, color: C.error), label: const Text('Cancel tournament', style: TextStyle(color: C.error))),
+      ]),
+    );
+  }
+
+  String _pts(double v) => v == v.roundToDouble() ? '${v.toInt()}' : v.toStringAsFixed(1);
+
+  Widget _standings(Tournament tt) {
+    final st = computeStandings(players.map((p) => p.ref).toList(), _recs);
+    final avatar = {for (final p in players) p.id: p.avatarUrl};
+    if (st.isEmpty) return const Padding(padding: EdgeInsets.all(16), child: Text('No players yet.', style: TextStyle(color: C.text2)));
+    return Column(children: [
+      for (final s in st)
+        AppCard(
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+          child: Row(children: [
+            SizedBox(width: 26, child: Text('${s.rank}', style: TextStyle(fontWeight: FontWeight.w900, color: s.rank <= 3 && !tt.inRegistration ? C.warning : C.text2))),
+            Avatar(s.name, size: 34, url: avatar[s.id]),
+            const SizedBox(width: 10),
+            Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text('${s.name}${s.id == uid ? ' (you)' : ''}', maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontWeight: s.id == uid ? FontWeight.w900 : FontWeight.w700, color: s.id == uid ? C.primary : C.text)),
+              Text('${s.rating} · ${s.wins}W ${s.draws}D ${s.losses}L', style: const TextStyle(color: C.text2, fontSize: 11.5)),
+            ])),
+            Text(tt.format == TFormat.knockout ? '${s.wins} W' : _pts(s.points), style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 17)),
+          ]),
+        ),
+    ]);
+  }
+
+  Widget _pairingTile(TPairing p) {
+    final res = p.isBye ? 'BYE' : (p.result == null ? (p.gameId != null ? 'Playing' : '-') : (p.result == kDrawResult ? '½ - ½' : (p.result == kWhiteWin ? '1 - 0' : '0 - 1')));
+    final mine = p.white == uid || p.black == uid;
+    return AppCard(
+      onTap: () => _pairingMenu(p),
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+      child: Row(children: [
+        SizedBox(width: 26, child: Text('${p.board}', style: const TextStyle(color: C.text2, fontWeight: FontWeight.w800))),
+        Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Row(children: [const Icon(Icons.circle, size: 11, color: Colors.white, shadows: [Shadow(color: C.border, blurRadius: 2)]), const SizedBox(width: 6), Flexible(child: Text(p.whiteName, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontWeight: p.white == uid ? FontWeight.w900 : FontWeight.w700)))]),
+          const SizedBox(height: 2),
+          Row(children: [const Icon(Icons.circle, size: 11, color: C.text), const SizedBox(width: 6), Flexible(child: Text(p.blackName ?? '-', maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontWeight: p.black == uid ? FontWeight.w900 : FontWeight.w700)))]),
+        ])),
+        if (p.disputed) const Padding(padding: EdgeInsets.only(right: 6), child: Icon(Icons.warning_amber_rounded, color: C.error, size: 20)),
+        StatusChip(res, p.result == null && !p.isBye ? (mine ? C.primary : C.text2) : C.success),
+      ]),
+    );
+  }
+
+  Widget _rounds(Tournament tt) {
+    if (pairings.isEmpty) return const Padding(padding: EdgeInsets.all(16), child: Text('Pairings appear when the host starts the tournament.', style: TextStyle(color: C.text2)));
+    final byRound = <int, List<TPairing>>{};
+    for (final p in pairings) {
+      byRound.putIfAbsent(p.round, () => []).add(p);
+    }
+    final keys = byRound.keys.toList()..sort((a, b) => b.compareTo(a));
+    return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      for (final r in keys) ...[
+        SectionTitle('Round $r'),
+        for (final p in byRound[r]!) _pairingTile(p),
+      ],
+    ]);
+  }
+
+  Widget _players(Tournament tt) {
+    if (players.isEmpty) return const Padding(padding: EdgeInsets.all(16), child: Text('Nobody has joined yet. Share the code!', style: TextStyle(color: C.text2)));
+    return Column(children: [
+      for (final p in players)
+        AppCard(
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+          child: Row(children: [
+            Avatar(p.name, size: 34, url: p.avatarUrl),
+            const SizedBox(width: 10),
+            Expanded(child: Text('${p.name}${p.id == tt.hostId ? ' · host' : ''}', style: const TextStyle(fontWeight: FontWeight.w700))),
+            Text('${p.rating}', style: const TextStyle(fontWeight: FontWeight.w800)),
+            if (isHost && tt.inRegistration && p.id != uid)
+              IconButton(visualDensity: VisualDensity.compact, icon: const Icon(Icons.person_remove_outlined, color: C.error), tooltip: 'Remove', onPressed: busy ? null : () => _run(() => svc.kick(tt, p.id))),
+          ]),
+        ),
+    ]);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final tt = t;
+    if (!loaded) return Scaffold(appBar: AppBar(), body: const Center(child: CircularProgressIndicator()));
+    if (tt == null) {
+      return Scaffold(appBar: AppBar(), body: EmptyState(icon: Icons.search_off, title: 'Tournament not found', message: notFound ? 'It may have been removed, or the code is wrong.' : (error ?? 'Could not load.')));
+    }
+    return Scaffold(
+      appBar: AppBar(title: Text(tt.name, overflow: TextOverflow.ellipsis)),
+      body: SafeArea(
+        child: ListView(padding: const EdgeInsets.fromLTRB(16, 6, 16, 24), children: [
+          _header(tt),
+          const SizedBox(height: 12),
+          if (error != null) Padding(padding: const EdgeInsets.only(bottom: 8), child: Text(error!, style: const TextStyle(color: C.error))),
+          _myAction(tt),
+          if (isHost) _hostPanel(tt),
+          const SizedBox(height: 4),
+          SegmentedButton<int>(
+            segments: const [ButtonSegment(value: 0, label: Text('Standings')), ButtonSegment(value: 1, label: Text('Rounds')), ButtonSegment(value: 2, label: Text('Players'))],
+            selected: {tab},
+            onSelectionChanged: (v) => setState(() => tab = v.first),
+          ),
+          const SizedBox(height: 10),
+          if (tab == 0) _standings(tt),
+          if (tab == 1) _rounds(tt),
+          if (tab == 2) _players(tt),
+        ]),
+      ),
+    );
+  }
+}

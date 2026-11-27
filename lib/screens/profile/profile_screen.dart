@@ -2,7 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../../core/theme/app_theme.dart';
 import '../../providers/app_state.dart';
-import '../../services/multiplayer_service/supabase_service.dart';
+import '../../services/multiplayer_service/firebase_service.dart';
 import '../../services/stockfish_service/analysis_jobs.dart';
 import '../../widgets/cards/common.dart';
 import '../../widgets/cards/ui_kit.dart';
@@ -18,7 +18,7 @@ class ProfileScreen extends StatelessWidget {
   Widget build(BuildContext context) {
     final app = context.watch<AppState>();
     final st = app.stats;
-    final sb = SupabaseService.instance;
+    final sb = FirebaseService.instance;
     // progress inside the current level band
     final bands = [(800, 1200, 'Beginner'), (1200, 1700, 'Intermediate'), (1700, 2400, 'Advanced')];
     final band = st.rating < 1200 ? bands[0] : (st.rating < 1700 ? bands[1] : bands[2]);
@@ -199,10 +199,13 @@ class ProfileScreen extends StatelessWidget {
       context: context,
       builder: (d) => AlertDialog(
         title: const Text('Username'),
-        content: TextField(controller: c, maxLength: 20, autofocus: true),
+        content: TextField(controller: c, maxLength: 20, autofocus: true, decoration: const InputDecoration(helperText: 'Letters, numbers, _ . -')),
         actions: [TextButton(onPressed: () => Navigator.pop(d), child: const Text('Cancel')), TextButton(onPressed: () => Navigator.pop(d, c.text), child: const Text('Save'))],
       ),
     );
-    if (n != null) app.setUsername(n);
+    if (n != null) {
+      final err = await app.setUsername(n);
+      if (err != null && context.mounted) snack(context, err);
+    }
   }
 }

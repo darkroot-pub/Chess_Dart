@@ -5,7 +5,8 @@ import '../core/constants/constants.dart';
 import '../models/models.dart';
 import '../services/audio_service.dart';
 import '../services/multiplayer_service/challenge_service.dart';
-import '../services/multiplayer_service/supabase_service.dart';
+import '../services/multiplayer_service/firebase_service.dart';
+import '../services/multiplayer_service/realtime_service.dart';
 import '../services/storage_service/storage_service.dart';
 import '../services/stockfish_service/analysis_jobs.dart';
 
@@ -76,63 +77,81 @@ class AppState extends ChangeNotifier {
 
   bool _attached = false;
   String? avatarUrl; // profile photo (Google photo or custom)
-  String? get email => SupabaseService.instance.user?.email;
+  String? get email => FirebaseService.instance.user?.email;
 
-  /// Call once after Supabase init: keeps the displayed name in sync with the `profiles` table.
-  void attachSupabase() {
-    final sb = SupabaseService.instance;
-    if (_attached || !sb.available) return;
+  /// Call once after Firebase init: reacts to sign-in / sign-out and keeps the profile in sync.
+  void attachFirebase() {
+    final fb = FirebaseService.instance;
+    if (_attached || !fb.available) return;
     _attached = true;
-    sb.client.auth.onAuthStateChange.listen((d) {
-      if (d.session != null) {
+    String? lastUid;
+    fb.authChanges.listen((u) {
+      if (u != null) {
+        if (lastUid != u.uid) {
+          lastUid = u.uid;
+          _synced = false;
+        }
+        RealtimeService.instance.startPresence(u.uid);
         ChallengeService.instance.start();
         syncProfile();
       } else {
+        lastUid = null;
+        RealtimeService.instance.stopPresence();
         ChallengeService.instance.stop();
         if (_synced) _resetLocal(); // another account may log in next: do not leak this user's progress
       }
-    });
-    if (sb.signedIn) ChallengeService.instance.start();
-    syncProfile();
+    }, onError: (_) {});
   }
 
-  /// Loads the username from the database (the profile row is created by a trigger, so retry briefly).
+  /// Loads (or creates) the profile document, then exchanges progress with the cloud.
   Future<void> syncProfile() async {
-    final sb = SupabaseService.instance;
-    if (!sb.available || !sb.signedIn) return;
-    for (var i = 0; i < 4; i++) {
+    final fb = FirebaseService.instance;
+    if (!fb.available || !fb.signedIn) return;
+    if (stats.username != 'Player') fb.preferredName ??= stats.username; // name chosen before signing in
+    for (var i = 0; i < 3; i++) {
       try {
-        final p = await sb.myProfile();
-        final n = p?['username'] as String?;
+        final p = await fb.ensureProfile(baseline: storage.syncV2 ? null : stats);
+        final n = p['username'] as String?;
         if (n != null && n.isNotEmpty) {
           stats.username = n;
-          avatarUrl = p?['avatar_url'] as String?;
+          avatarUrl = p['avatarUrl'] as String?;
           if (avatarUrl == null || avatarUrl!.isEmpty) {
             // auto-fill the photo from the login provider (e.g. Google)
-            final md = sb.user?.userMetadata;
-            final pic = (md?['avatar_url'] ?? md?['picture']) as String?;
-            if (pic != null && pic.isNotEmpty) {
+            final pic = fb.user?.photoURL;
+            if (pic != null && pic.startsWith('https://')) {
               avatarUrl = pic;
-              sb.updateAvatar(pic).catchError((_) {});
+              fb.updateAvatar(pic).catchError((_) {});
             }
           }
           await _pullAndMerge();
           return;
         }
       } catch (_) {}
-      await Future.delayed(const Duration(milliseconds: 600));
+      await Future.delayed(const Duration(milliseconds: 800));
     }
+    syncStatus = 'Cloud sync pending. It will retry when you are online.';
+    notifyListeners();
   }
 
-  void setUsername(String n) {
+  /// Changes the username. Online it is reserved in Firestore (unique); a taken name is reported to the caller.
+  Future<String?> setUsername(String n) async {
     final clean = n.trim().replaceAll(RegExp(r'[\u0000-\u001F\u007F\u200B-\u200F\u202A-\u202E]'), '');
-    stats.username = clean.isEmpty ? 'Player' : (clean.length > 20 ? clean.substring(0, 20) : clean);
-    storage.saveStats(stats); _pushSoon();
-    notifyListeners();
-    final sb = SupabaseService.instance;
-    if (sb.available && sb.signedIn) {
-      sb.updateUsername(stats.username).catchError((_) {}).whenComplete(syncProfile); // reverts if name is taken
+    final fb = FirebaseService.instance;
+    if (fb.available && fb.signedIn) {
+      try {
+        final saved = await fb.changeUsername(clean);
+        stats.username = saved;
+        storage.saveStats(stats);
+        notifyListeners();
+        return null;
+      } catch (e) {
+        return FirebaseService.friendly(e);
+      }
     }
+    stats.username = clean.isEmpty ? 'Player' : (clean.length > 20 ? clean.substring(0, 20) : clean);
+    storage.saveStats(stats);
+    notifyListeners();
+    return null;
   }
 
   // ---------------------------------------------------------------- cloud progress
@@ -156,29 +175,29 @@ class AppState extends ChangeNotifier {
   }
 
   void _pushSoon() {
-    final sb = SupabaseService.instance;
+    final sb = FirebaseService.instance;
     if (!_synced || !sb.available || !sb.signedIn) return;
     _pushTimer?.cancel();
     _pushTimer = Timer(const Duration(seconds: 2), () { pushNow(); });
   }
 
   Future<void> pushNow() async {
-    final sb = SupabaseService.instance;
+    final sb = FirebaseService.instance;
     if (!sb.available || !sb.signedIn) return;
     if (_syncing) { _again = true; return; } // one request at a time; changes made meanwhile trigger another round
     _syncing = true;
     try {
       final first = !storage.syncV2;
-      // First sync of this install: the old local stats go up as a one-time baseline, which already contains
-      // every game/puzzle recorded so far, so those must not be sent again as events.
+      // First sync of this install: the old local stats were used as the baseline when the profile was created (or
+      // the cloud copy wins), so games/puzzles recorded so far must not be sent again as events.
       if (first) { _pendingGames = []; _pendingPuzzles = []; }
       final games = List<Map<String, dynamic>>.of(_pendingGames);
       final puzzles = List<Map<String, dynamic>>.of(_pendingPuzzles);
       final r = await sb.syncProgress(
-        baseline: first ? stats.toJson() : null,
         games: games,
         puzzles: puzzles,
         ach: stats.achievements.toList(),
+        solved: stats.solved.toList(),
         settings: settings.toJson(),
         settingsTs: _settingsTs,
         history: history.take(50).map((e) => e.toJson()).toList(),
@@ -207,6 +226,7 @@ class AppState extends ChangeNotifier {
     final rs = PlayerStats.fromJson(Map<String, dynamic>.from(r['stats'] ?? {}));
     rs.username = stats.username; // the name comes from the profiles table
     rs.achievements = {...rs.achievements, ...stats.achievements};
+    rs.solved = {...rs.solved, ...stats.solved};
     for (final e in _pendingGames) {
       final o = e['o'] as int;
       rs.played++;
@@ -279,10 +299,14 @@ class AppState extends ChangeNotifier {
   GameRecord recordGame({
     required String white, required String black, required String result, required String reason,
     required String mode, required String pgn, required String startFen, required int userColor,
-    required List<String> ucis, int? opponentRating,
+    required List<String> ucis, int? opponentRating, String? id,
   }) {
+    if (id != null) {
+      final existing = history.where((g) => g.id == id);
+      if (existing.isNotEmpty) return existing.first; // already recorded (e.g. online game seen twice)
+    }
     int delta = 0;
-    final gid = _newId();
+    final gid = id ?? _newId();
     final opp = opponentRating;
     final outcome = result == '1/2-1/2' ? 0 : (((result == '1-0') == (userColor == 0)) ? 1 : -1);
     if (opp != null) {
@@ -317,26 +341,10 @@ class AppState extends ChangeNotifier {
     return rec;
   }
 
-  /// Stores a finished ONLINE game in the history (and so in the cloud copy). The server already applied rating and
-  /// result, so no statistics are touched here. Safe to call repeatedly: a game id is stored once.
-  void recordOnlineGame(GameRecord rec) {
+  /// Stores an already-built record (e.g. an imported PGN) once, keyed by its id. No rating change.
+  void storeRecord(GameRecord rec) {
     if (history.any((g) => g.id == rec.id)) return;
     history.insert(0, rec);
-    history.sort((a, b) => b.date.compareTo(a.date));
-    if (history.length > 200) history = history.sublist(0, 200);
-    storage.saveHistory(history); _pushSoon();
-    notifyListeners();
-  }
-
-  /// Adds the rating change of an online game once it is known.
-  void setOnlineRatingDelta(String id, int delta) {
-    final i = history.indexWhere((g) => g.id == id);
-    if (i < 0 || history[i].ratingDelta == delta) return;
-    final o = history[i];
-    history[i] = GameRecord(
-      id: o.id, date: o.date, white: o.white, black: o.black, result: o.result, reason: o.reason, mode: o.mode,
-      pgn: o.pgn, startFen: o.startFen, userColor: o.userColor, ratingDelta: delta, ucis: o.ucis,
-    );
     storage.saveHistory(history); _pushSoon();
     notifyListeners();
   }

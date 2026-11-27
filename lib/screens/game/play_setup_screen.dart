@@ -5,7 +5,7 @@ import '../../core/constants/constants.dart';
 import '../../core/theme/app_theme.dart';
 import '../../providers/app_state.dart';
 import '../../services/chess_service/chess_game.dart';
-import '../../services/multiplayer_service/supabase_service.dart';
+import '../../services/multiplayer_service/firebase_service.dart';
 import '../../widgets/cards/common.dart';
 import '../../widgets/cards/ui_kit.dart';
 import '../../widgets/chessboard/chess_board.dart';
@@ -77,7 +77,7 @@ class _PlaySetupScreenState extends State<PlaySetupScreen> {
       ]);
 
   Widget _onlineCard() {
-    final sb = SupabaseService.instance;
+    final sb = FirebaseService.instance;
     final (label, col) = !sb.available ? ('Offline', C.text2) : (sb.signedIn ? ('Online', C.success) : ('Sign in', C.primary));
     return BannerCard(
       image: 'assets/images/banner_online.jpg',

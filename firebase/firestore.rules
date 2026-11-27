@@ -1,0 +1,196 @@
+rules_version = '2';
+
+// DarkChess Cloud Firestore rules.
+// Firestore holds durable data: profiles, cloud progress, friends, tournaments. Live games live in the Realtime
+// Database (see database.rules.json). Default: everything is denied unless a rule below allows it.
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function signedIn() { return request.auth != null; }
+    function isOwner(uid) { return request.auth != null && request.auth.uid == uid; }
+    function docPath(p) { return /databases/$(database)/documents/$(p); }
+
+    // ------------------------------------------------------------------ profiles
+    function validProfile(d) {
+      return d.username is string
+        && d.username.matches('^[A-Za-z0-9_.-]{3,20}$')
+        && d.usernameLower is string
+        && d.usernameLower == d.username.lower()
+        && d.avatarUrl is string && d.avatarUrl.size() <= 500
+        && (d.avatarUrl == '' || d.avatarUrl.matches('^https://.*'))
+        && d.rating is int && d.rating >= 100 && d.rating <= 3500
+        && d.played is int && d.wins is int && d.draws is int && d.losses is int && d.puzzlePoints is int
+        && d.played >= 0 && d.wins >= 0 && d.draws >= 0 && d.losses >= 0 && d.puzzlePoints >= 0
+        && d.played <= 1000000 && d.puzzlePoints <= 10000000
+        && d.played == d.wins + d.draws + d.losses;
+    }
+
+    match /users/{uid} {
+      // Public profile: any signed-in player can read it (leaderboard, opponents, friends).
+      allow get, list: if signedIn();
+
+      // A new profile must reserve its username in the same batch. A baseline carried over from offline play
+      // must be plausible: every game moves the rating by at most 24 points.
+      allow create: if isOwner(uid)
+        && request.resource.data.keys().hasOnly(['username', 'usernameLower', 'avatarUrl', 'rating', 'played', 'wins', 'draws', 'losses', 'puzzlePoints', 'createdAt', 'updatedAt'])
+        && validProfile(request.resource.data)
+        && (math.abs(request.resource.data.rating - 1200) <= 24 * request.resource.data.played || request.resource.data.rating == 100)
+        && request.resource.data.createdAt == request.time
+        && request.resource.data.updatedAt == request.time
+        && existsAfter(docPath('usernames/' + request.resource.data.usernameLower))
+        && getAfter(docPath('usernames/' + request.resource.data.usernameLower)).data.uid == uid;
+
+      // Owner may update stats only in a believable way: counters never go down, the rating moves at most 24 per
+      // game added, and a changed username must be reserved in the same batch.
+      // (Without a trusted server this is as strict as client-reported ratings can be: see FIREBASE_SETUP.md.)
+      allow update: if isOwner(uid)
+        && validProfile(request.resource.data)
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['username', 'usernameLower', 'avatarUrl', 'rating', 'played', 'wins', 'draws', 'losses', 'puzzlePoints', 'updatedAt'])
+        && request.resource.data.updatedAt == request.time
+        && request.resource.data.played >= resource.data.played
+        && request.resource.data.played - resource.data.played <= 500
+        && request.resource.data.wins >= resource.data.wins
+        && request.resource.data.draws >= resource.data.draws
+        && request.resource.data.losses >= resource.data.losses
+        && request.resource.data.puzzlePoints >= resource.data.puzzlePoints
+        && request.resource.data.puzzlePoints - resource.data.puzzlePoints <= 100000
+        && math.abs(request.resource.data.rating - resource.data.rating) <= 24 * (request.resource.data.played - resource.data.played)
+        && (request.resource.data.usernameLower == resource.data.usernameLower
+            || (existsAfter(docPath('usernames/' + request.resource.data.usernameLower))
+                && getAfter(docPath('usernames/' + request.resource.data.usernameLower)).data.uid == uid));
+
+      allow delete: if false;
+
+      // Cloud copy of settings, history, achievements and the ids of already-counted games.
+      match /private/{docId} {
+        allow read: if isOwner(uid);
+        allow create, update: if isOwner(uid)
+          && request.resource.data.keys().hasOnly(['applied', 'solved', 'ach', 'settings', 'settingsTs', 'history', 'updatedAt'])
+          && request.resource.data.history.size() <= 50
+          && request.resource.data.applied.size() <= 400
+          && request.resource.data.solved.size() <= 5000
+          && request.resource.data.ach.size() <= 200;
+        allow delete: if isOwner(uid);
+      }
+
+      match /friends/{friendId} {
+        allow read: if isOwner(uid);
+        allow create: if isOwner(uid) && friendId != uid && exists(docPath('users/' + friendId));
+        allow delete: if isOwner(uid);
+      }
+
+      // Tournaments the user joined (for the "Mine" tab).
+      match /joined/{tid} {
+        allow read: if isOwner(uid);
+        allow create: if isOwner(uid) && exists(docPath('tournaments/' + tid));
+        allow delete: if isOwner(uid);
+      }
+    }
+
+    // Unique usernames: usernames/{lowercase name} -> {uid}. create fails if the name exists (=> uniqueness).
+    match /usernames/{name} {
+      allow read: if signedIn();
+      allow create: if signedIn()
+        && request.resource.data.keys().hasOnly(['uid'])
+        && request.resource.data.uid == request.auth.uid
+        && name.matches('^[a-z0-9_.-]{3,20}$')
+        && existsAfter(docPath('users/' + request.auth.uid))
+        && getAfter(docPath('users/' + request.auth.uid)).data.usernameLower == name;
+      allow update: if false;
+      allow delete: if signedIn() && resource.data.uid == request.auth.uid;
+    }
+
+    // ------------------------------------------------------------------ tournaments
+    function isHost(tid) {
+      return signedIn() && get(docPath('tournaments/' + tid)).data.hostId == request.auth.uid;
+    }
+
+    function validNewTournament(tid, d) {
+      return d.keys().hasOnly(['name', 'description', 'hostId', 'hostName', 'format', 'minutes', 'incSec', 'rounds', 'maxPlayers', 'playerCount', 'currentRound', 'status', 'visibility', 'startsAt', 'createdAt'])
+        && tid.matches('^[A-Z0-9]{6}$')
+        && d.hostId == request.auth.uid
+        && d.hostName == get(docPath('users/' + request.auth.uid)).data.username
+        && d.name is string && d.name.size() >= 3 && d.name.size() <= 40
+        && d.description is string && d.description.size() <= 200
+        && d.format in ['swiss', 'roundRobin', 'knockout']
+        && d.minutes is int && d.minutes >= 1 && d.minutes <= 180
+        && d.incSec is int && d.incSec >= 0 && d.incSec <= 60
+        && d.rounds is int && d.rounds >= 1 && d.rounds <= 9
+        && d.maxPlayers is int && d.maxPlayers >= 2 && d.maxPlayers <= 64
+        && d.playerCount == 0 && d.currentRound == 0
+        && d.status == 'registration'
+        && d.visibility in ['public', 'private']
+        && d.startsAt is timestamp
+        && d.createdAt == request.time;
+    }
+
+    match /tournaments/{tid} {
+      // Private tournaments are not listed, but anybody with the code (= the document id) can open them.
+      allow get: if signedIn();
+      allow list: if signedIn() && (resource.data.visibility == 'public' || resource.data.hostId == request.auth.uid);
+
+      allow create: if signedIn() && validNewTournament(tid, request.resource.data);
+
+      allow update: if signedIn() && (
+        // host: lifecycle fields only
+        (resource.data.hostId == request.auth.uid
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'currentRound', 'rounds', 'playerCount', 'winnerId', 'winnerName', 'startedAt', 'finishedAt'])
+          && request.resource.data.status in ['registration', 'running', 'finished', 'cancelled']
+          && request.resource.data.currentRound >= resource.data.currentRound
+          && request.resource.data.currentRound <= resource.data.currentRound + 1
+          && request.resource.data.playerCount >= 0
+          && resource.data.status != 'finished' && resource.data.status != 'cancelled')
+        // players: join / leave only changes playerCount by one, together with their own player document
+        || (request.resource.data.diff(resource.data).affectedKeys().hasOnly(['playerCount'])
+          && resource.data.status == 'registration'
+          && ((request.resource.data.playerCount == resource.data.playerCount + 1
+                && request.resource.data.playerCount <= resource.data.maxPlayers
+                && !exists(docPath('tournaments/' + tid + '/players/' + request.auth.uid))
+                && existsAfter(docPath('tournaments/' + tid + '/players/' + request.auth.uid)))
+              || (request.resource.data.playerCount == resource.data.playerCount - 1
+                && request.resource.data.playerCount >= 0
+                && exists(docPath('tournaments/' + tid + '/players/' + request.auth.uid))
+                && !existsAfter(docPath('tournaments/' + tid + '/players/' + request.auth.uid)))))
+      );
+
+      allow delete: if false;
+
+      match /players/{pid} {
+        allow read: if signedIn();
+        // names and ratings are copied from the real profile, so nobody can pose as a stronger player
+        allow create: if isOwner(pid)
+          && get(docPath('tournaments/' + tid)).data.status == 'registration'
+          && request.resource.data.keys().hasOnly(['name', 'rating', 'avatarUrl', 'joinedAt'])
+          && request.resource.data.name == get(docPath('users/' + pid)).data.username
+          && request.resource.data.rating == get(docPath('users/' + pid)).data.rating
+          && request.resource.data.avatarUrl is string
+          && request.resource.data.joinedAt == request.time;
+        allow delete: if (isOwner(pid) || isHost(tid))
+          && get(docPath('tournaments/' + tid)).data.status == 'registration';
+        allow update: if false;
+      }
+
+      match /pairings/{pairingId} {
+        allow read: if signedIn();
+        allow create: if isHost(tid);
+        allow update: if signedIn() && (
+          // host decides everything (forfeits, drawn knockout games, disputes)
+          isHost(tid)
+          // a player reports the result of their own game, once
+          || ((request.auth.uid == resource.data.white || request.auth.uid == resource.data.black)
+              && resource.data.result == null
+              && get(docPath('tournaments/' + tid)).data.status == 'running'
+              && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['result', 'reportedBy'])
+              && request.resource.data.result in ['1-0', '0-1', '1/2-1/2']
+              && request.resource.data.reportedBy == request.auth.uid)
+          // a player disputes a recorded result
+          || ((request.auth.uid == resource.data.white || request.auth.uid == resource.data.black)
+              && resource.data.result != null
+              && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['disputed'])
+              && request.resource.data.disputed == true)
+        );
+        allow delete: if false;
+      }
+    }
+  }
+}

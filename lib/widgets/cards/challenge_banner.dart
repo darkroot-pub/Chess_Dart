@@ -16,9 +16,9 @@ class ChallengeOverlay extends StatelessWidget {
           builder: (ctx, list, _) {
             if (list.isEmpty) return const SizedBox.shrink();
             final c = list.first;
-            final from = (c['from'] as Map?) ?? {};
+            final from = (c['fromProfile'] as Map?) ?? {};
             final name = '${from['username'] ?? 'A player'}';
-            final inc = (c['inc'] ?? 0) as int;
+            final inc = ((c['inc'] ?? 0) as num).toInt();
             final tc = '${c['minutes']} min${inc > 0 ? ' + $inc' : ''}';
             return Positioned(
               top: MediaQuery.of(ctx).padding.top + 8, left: 12, right: 12,
@@ -27,7 +27,7 @@ class ChallengeOverlay extends StatelessWidget {
                 child: Padding(
                   padding: const EdgeInsets.all(12),
                   child: Row(children: [
-                    Avatar(name, size: 44, url: from['avatar_url'] as String?),
+                    Avatar(name, size: 44, url: from['avatarUrl'] as String?),
                     const SizedBox(width: 10),
                     Expanded(
                       child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [

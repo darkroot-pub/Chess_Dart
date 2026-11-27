@@ -46,7 +46,7 @@ class _ImportPgnScreenState extends State<ImportPgnScreen> {
     }
     setState(() => _error = null);
     final rec = r.record!;
-    if (_save) context.read<AppState>().recordOnlineGame(rec); // stores once by id; same path as online games
+    if (_save) context.read<AppState>().storeRecord(rec); // stores once by id
     if (r.gamesFound > 1) snack(context, 'Several games found. Analysing the first one.');
     Navigator.of(context).push(MaterialPageRoute(builder: (_) => ReviewScreen(record: rec)));
   }

@@ -26,8 +26,9 @@ keystore.b64
 *.pem
 *.p12
 *.keystore
-supabase/.env
-supabase/.temp/
+firebase/.firebase/
+.firebase/
+firebase-debug.log
 android/app/release.jks
 android/key.properties
 keystore.b64

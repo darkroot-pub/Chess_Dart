@@ -3,7 +3,7 @@ import 'package:provider/provider.dart';
 import '../../core/theme/app_theme.dart';
 import '../../models/puzzles.dart';
 import '../../providers/app_state.dart';
-import '../../services/multiplayer_service/supabase_service.dart';
+import '../../services/multiplayer_service/firebase_service.dart';
 import '../../widgets/cards/common.dart';
 import '../../widgets/cards/ui_kit.dart';
 import '../../widgets/chessboard/chess_board.dart';
@@ -15,6 +15,7 @@ import '../learn/learn_screen.dart';
 import '../multiplayer/online_hub_screen.dart';
 import '../puzzles/puzzles_screen.dart';
 import '../settings/settings_screen.dart';
+import '../tournament/tournaments_screen.dart';
 
 class HomeScreen extends StatefulWidget {
   final void Function(int tab) goTab;
@@ -35,8 +36,7 @@ class _HomeScreenState extends State<HomeScreen> {
     if (app.storage.onboarded) return;
     await app.storage.setOnboarded();
     if (!mounted) return;
-    final md = SupabaseService.instance.user?.userMetadata;
-    final c = TextEditingController(text: '${md?['full_name'] ?? md?['name'] ?? ''}');
+    final c = TextEditingController(text: FirebaseService.instance.user?.displayName ?? '');
     final n = await showDialog<String>(
       context: context,
       barrierDismissible: false,
@@ -51,7 +51,10 @@ class _HomeScreenState extends State<HomeScreen> {
         actions: [TextButton(onPressed: () => Navigator.pop(d, c.text), child: const Text('Start'))],
       ),
     );
-    if (n != null) app.setUsername(n);
+    if (n != null) {
+      final err = await app.setUsername(n);
+      if (err != null && mounted) snack(context, err);
+    }
   }
 
   void push(Widget w) => Navigator.of(context).push(MaterialPageRoute(builder: (_) => w));
@@ -68,7 +71,7 @@ class _HomeScreenState extends State<HomeScreen> {
     final sv = app.saved;
     final daily = dailyPuzzle();
     final dailyDone = st.solved.contains(daily.id);
-    final sb = SupabaseService.instance;
+    final sb = FirebaseService.instance;
     final online = sb.available && sb.signedIn;
     int i = 0;
     Widget r(Widget w) => Reveal(index: i++, child: w);
@@ -145,6 +148,7 @@ class _HomeScreenState extends State<HomeScreen> {
               ),
               onTap: () => push(const OnlineHubScreen()),
             )),
+            r(NavTile(icon: Icons.emoji_events, color: C.warning, title: 'Tournaments', subtitle: 'Host or join Swiss, round-robin & knockout events', onTap: () => push(const TournamentsScreen()))),
             r(BannerCard(image: 'assets/images/banner_ai.jpg', title: 'vs Dark Chess AI', subtitle: 'Four levels, works offline', onTap: () => widget.goTab(1))),
             r(const SectionTitle('Daily puzzle')),
             r(Pressable(

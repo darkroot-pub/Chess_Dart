@@ -33,8 +33,6 @@ jobs:
       - name: Require all production secrets
         shell: bash
         env:
-          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
-          SUPABASE_ANON_KEY: ${{ secrets.SUPABASE_ANON_KEY }}
           GOOGLE_WEB_CLIENT_ID: ${{ secrets.GOOGLE_WEB_CLIENT_ID }}
           KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
           KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
@@ -43,9 +41,8 @@ jobs:
         run: |
           set -euo pipefail
           missing=""
-          for v in SUPABASE_URL SUPABASE_ANON_KEY GOOGLE_WEB_CLIENT_ID; do
-            [ -n "${!v}" ] || missing="$missing $v"
-          done
+          # Firebase needs no secrets (its config is in lib/firebase_options.dart). Google sign-in is optional.
+          [ -n "$GOOGLE_WEB_CLIENT_ID" ] || echo "::warning::GOOGLE_WEB_CLIENT_ID not set: Google sign-in will be disabled in this build."
           if [ "$ALLOW_DEBUG" != "true" ]; then
             for v in KEYSTORE_BASE64 KEYSTORE_PASSWORD KEY_ALIAS KEY_PASSWORD; do
               [ -n "${!v}" ] || missing="$missing $v"
@@ -54,11 +51,6 @@ jobs:
           if [ -n "$missing" ]; then
             echo "::error::Missing GitHub Actions secrets:$missing. A production build must be signed with your release key; refusing to continue."
             exit 1
-          fi
-          # the anon key is public by design, the service-role key must never be used here
-          case "$SUPABASE_ANON_KEY" in *service_role*) echo "::error::SUPABASE_ANON_KEY looks like a service-role key"; exit 1;; esac
-          if printf '%s' "$SUPABASE_ANON_KEY" | cut -d. -f2 | base64 -d 2>/dev/null | grep -q '"role":"service_role"'; then
-            echo "::error::SUPABASE_ANON_KEY is a service_role key. Never ship that in an app."; exit 1
           fi
 
       - uses: subosito/flutter-action@v2
@@ -113,23 +105,22 @@ jobs:
       - name: Resolve dependencies
         run: flutter pub get
 
-      - name: Patch legacy jcenter() in the stockfish plugin (needed for Gradle 9)
+      - name: Build release APKs
+        env:
+          GOOGLE_WEB_CLIENT_ID: ${{ secrets.GOOGLE_WEB_CLIENT_ID }}
         shell: bash
         run: |
           set -euo pipefail
-          F="$(find "$HOME/.pub-cache/hosted/pub.dev" -type f -path '*/stockfish-*/android/build.gradle' -print -quit)"
-          test -n "$F"
-          sed -i 's/jcenter()/mavenCentral()/g' "$F"
-
-      - name: Build release APKs
-        env:
-          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
-          SUPABASE_ANON_KEY: ${{ secrets.SUPABASE_ANON_KEY }}
-          GOOGLE_WEB_CLIENT_ID: ${{ secrets.GOOGLE_WEB_CLIENT_ID }}
-        run: |
+          # stockfish 1.8.1 still uses jcenter(), which Gradle 9 removed. Patch it right before building.
+          ROOT="${PUB_CACHE:-$HOME/.pub-cache}"
+          FILES="$(find "$ROOT" -type f -path '*/stockfish-*/android/*' \( -name 'build.gradle' -o -name 'build.gradle.kts' \))"
+          test -n "$FILES" || { echo "::error::stockfish plugin not found in $ROOT"; exit 1; }
+          while IFS= read -r F; do
+            sed -i 's/jcenter()/mavenCentral()/g' "$F"
+            echo "PATCHED $F"; sed -n '1,15p' "$F"
+          done <<< "$FILES"
+          ! grep -rn 'jcenter()' $FILES
           flutter build apk --release \
-            --dart-define=SUPABASE_URL="$SUPABASE_URL" \
-            --dart-define=SUPABASE_ANON_KEY="$SUPABASE_ANON_KEY" \
             --dart-define=GOOGLE_WEB_CLIENT_ID="$GOOGLE_WEB_CLIENT_ID"
           test -n "$(find build/app/outputs/flutter-apk -maxdepth 1 -type f -name '*.apk' -print -quit)"
 

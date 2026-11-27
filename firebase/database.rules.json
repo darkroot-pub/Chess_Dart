@@ -1,0 +1,184 @@
+{
+  "rules": {
+    ".read": false,
+    ".write": false,
+    "games": {
+      "$gid": {
+        ".read": "auth != null",
+        ".write": "auth != null && ((!data.exists() && newData.child('creator').val() === auth.uid && newData.child('status').val() === 'waiting' && !newData.child('white').exists() && !newData.child('black').exists()) || (!data.exists() && newData.child('status').val() === 'active' && newData.child('creator').val() === auth.uid && root.child('challenges').child(auth.uid).child(newData.child('challengeId').val()).child('status').val() === 'pending' && ((newData.child('white').val() === auth.uid && root.child('challenges').child(auth.uid).child(newData.child('challengeId').val()).child('from').val() === newData.child('black').val()) || (newData.child('black').val() === auth.uid && root.child('challenges').child(auth.uid).child(newData.child('challengeId').val()).child('from').val() === newData.child('white').val())) && newData.child('white').val() !== newData.child('black').val()) || (!data.exists() && newData.child('status').val() === 'active' && newData.child('creator').val() === auth.uid && newData.child('tid').exists() && root.child('tournamentHosts').child(newData.child('tid').val()).val() === auth.uid && newData.child('white').val() !== newData.child('black').val()) || (data.exists() && newData.exists() && ((data.exists() && data.child('status').val() === 'waiting' && newData.child('status').val() === 'active' && data.child('creator').val() !== auth.uid && !data.child('white').exists() && ((newData.child('white').val() === data.child('creator').val() && newData.child('black').val() === auth.uid) || (newData.child('black').val() === data.child('creator').val() && newData.child('white').val() === auth.uid)) && newData.child('lastMoveAt').val() === now && newData.child('n').val() === data.child('n').val() && newData.child('moves').val() === data.child('moves').val()) || (data.child('status').val() === 'active' && ((data.child('turn').val() === 'w' && data.child('white').val() === auth.uid) || (data.child('turn').val() === 'b' && data.child('black').val() === auth.uid)) && newData.child('n').val() === data.child('n').val() + 1 && newData.child('turn').val() !== data.child('turn').val() && newData.child('moves').val().beginsWith(data.child('moves').val()) && newData.child('moves').val().length >= data.child('moves').val().length + 4 && newData.child('moves').val().length <= data.child('moves').val().length + 6 && newData.child('lastMoveAt').val() === now && ((data.child('n').val() === 0 && newData.child('wMs').val() === data.child('wMs').val() && newData.child('bMs').val() === data.child('bMs').val()) || (data.child('n').val() > 0 && ((data.child('turn').val() === 'w' && newData.child('wMs').val() <= data.child('wMs').val() - (now - data.child('lastMoveAt').val()) + data.child('incMs').val() + 3000 && newData.child('bMs').val() === data.child('bMs').val()) || (data.child('turn').val() === 'b' && newData.child('bMs').val() <= data.child('bMs').val() - (now - data.child('lastMoveAt').val()) + data.child('incMs').val() + 3000 && newData.child('wMs').val() === data.child('wMs').val())))) && !newData.child('drawOfferBy').exists() && (newData.child('status').val() === 'active' || (newData.child('status').val() === 'finished' && ((newData.child('reason').val() === 'checkmate' && ((data.child('turn').val() === 'w' && newData.child('result').val() === '1-0') || (data.child('turn').val() === 'b' && newData.child('result').val() === '0-1'))) || ((newData.child('reason').val() === 'stalemate' || newData.child('reason').val() === 'insufficient' || newData.child('reason').val() === 'repetition' || newData.child('reason').val() === 'fifty') && newData.child('result').val() === '1/2-1/2'))))) || (data.child('status').val() === 'active' && newData.child('status').val() === 'finished' && newData.child('reason').val() === 'resignation' && (data.child('white').val() === auth.uid || data.child('black').val() === auth.uid) && (newData.child('n').val() === data.child('n').val() && newData.child('moves').val() === data.child('moves').val() && newData.child('turn').val() === data.child('turn').val() && newData.child('wMs').val() === data.child('wMs').val() && newData.child('bMs').val() === data.child('bMs').val() && newData.child('lastMoveAt').val() === data.child('lastMoveAt').val()) && ((data.child('white').val() === auth.uid && newData.child('result').val() === '0-1') || (data.child('black').val() === auth.uid && newData.child('result').val() === '1-0'))) || (data.child('status').val() === 'active' && newData.child('status').val() === 'active' && (data.child('white').val() === auth.uid || data.child('black').val() === auth.uid) && (newData.child('n').val() === data.child('n').val() && newData.child('moves').val() === data.child('moves').val() && newData.child('turn').val() === data.child('turn').val() && newData.child('wMs').val() === data.child('wMs').val() && newData.child('bMs').val() === data.child('bMs').val() && newData.child('lastMoveAt').val() === data.child('lastMoveAt').val()) && ((newData.child('drawOfferBy').val() === auth.uid && !data.child('drawOfferBy').exists()) || !newData.child('drawOfferBy').exists())) || (data.child('status').val() === 'active' && newData.child('status').val() === 'finished' && newData.child('reason').val() === 'agreement' && newData.child('result').val() === '1/2-1/2' && data.child('drawOfferBy').exists() && data.child('drawOfferBy').val() !== auth.uid && (data.child('white').val() === auth.uid || data.child('black').val() === auth.uid) && (newData.child('n').val() === data.child('n').val() && newData.child('moves').val() === data.child('moves').val() && newData.child('turn').val() === data.child('turn').val() && newData.child('wMs').val() === data.child('wMs').val() && newData.child('bMs').val() === data.child('bMs').val() && newData.child('lastMoveAt').val() === data.child('lastMoveAt').val())) || (data.child('status').val() === 'active' && newData.child('status').val() === 'finished' && newData.child('reason').val() === 'timeout' && (data.child('white').val() === auth.uid || data.child('black').val() === auth.uid) && data.child('n').val() >= 1 && (newData.child('n').val() === data.child('n').val() && newData.child('moves').val() === data.child('moves').val() && newData.child('turn').val() === data.child('turn').val() && newData.child('wMs').val() === data.child('wMs').val() && newData.child('bMs').val() === data.child('bMs').val() && newData.child('lastMoveAt').val() === data.child('lastMoveAt').val()) && ((data.child('turn').val() === 'w' && newData.child('result').val() === '0-1' && data.child('wMs').val() - (now - data.child('lastMoveAt').val()) <= 2000) || (data.child('turn').val() === 'b' && newData.child('result').val() === '1-0' && data.child('bMs').val() - (now - data.child('lastMoveAt').val()) <= 2000))) || (data.child('status').val() === 'active' && data.child('n').val() < 2 && (data.child('white').val() === auth.uid || data.child('black').val() === auth.uid) && newData.child('status').val() === 'aborted' && (newData.child('n').val() === data.child('n').val() && newData.child('moves').val() === data.child('moves').val() && newData.child('turn').val() === data.child('turn').val() && newData.child('wMs').val() === data.child('wMs').val() && newData.child('bMs').val() === data.child('bMs').val() && newData.child('lastMoveAt').val() === data.child('lastMoveAt').val())) || (data.child('status').val() === 'waiting' && data.child('creator').val() === auth.uid && newData.child('status').val() === 'cancelled'))) || (data.exists() && !newData.exists() && data.child('creator').val() === auth.uid && (data.child('status').val() === 'waiting' || data.child('status').val() === 'cancelled')))",
+        ".validate": "newData.hasChildren(['creator','status','minutes','incMs','n','turn','moves','wMs','bMs','lastMoveAt']) && (newData.child('status').val() !== 'finished' || (newData.child('result').exists() && newData.child('reason').exists())) && (newData.child('status').val() === 'waiting' || newData.child('status').val() === 'cancelled' || (newData.child('white').exists() && newData.child('black').exists()))",
+        "creator": {
+          ".validate": "(newData.isString() && newData.val().length > 0 && newData.val().length < 64) && (data.exists() ? newData.val() === data.val() : newData.val() === auth.uid)"
+        },
+        "white": {
+          ".validate": "(newData.isString() && newData.val().length > 0 && newData.val().length < 64) && (!data.exists() || newData.val() === data.val())"
+        },
+        "black": {
+          ".validate": "(newData.isString() && newData.val().length > 0 && newData.val().length < 64) && (!data.exists() || newData.val() === data.val())"
+        },
+        "minutes": {
+          ".validate": "newData.isNumber() && newData.val() >= 1 && newData.val() <= 180 && (!data.exists() || newData.val() === data.val())"
+        },
+        "incMs": {
+          ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 60000 && (!data.exists() || newData.val() === data.val())"
+        },
+        "status": {
+          ".validate": "newData.isString() && (newData.val() === 'waiting' || newData.val() === 'active' || newData.val() === 'finished' || newData.val() === 'cancelled' || newData.val() === 'aborted')"
+        },
+        "result": {
+          ".validate": "newData.isString() && (newData.val() === '1-0' || newData.val() === '0-1' || newData.val() === '1/2-1/2')"
+        },
+        "reason": {
+          ".validate": "newData.isString() && (newData.val() === 'checkmate' || newData.val() === 'stalemate' || newData.val() === 'insufficient' || newData.val() === 'repetition' || newData.val() === 'fifty' || newData.val() === 'resignation' || newData.val() === 'timeout' || newData.val() === 'agreement')"
+        },
+        "n": {
+          ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() < 1000"
+        },
+        "turn": {
+          ".validate": "newData.isString() && (newData.val() === 'w' || newData.val() === 'b')"
+        },
+        "moves": {
+          ".validate": "newData.isString() && newData.val().length < 8000 && (newData.val() === '' || newData.val().matches(/^[a-h][1-8][a-h][1-8][qrbn]?( [a-h][1-8][a-h][1-8][qrbn]?)*$/))"
+        },
+        "wMs": {
+          ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 10800000"
+        },
+        "bMs": {
+          ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 10800000"
+        },
+        "lastMoveAt": {
+          ".validate": "newData.isNumber()"
+        },
+        "createdAt": {
+          ".validate": "newData.isNumber() && (!data.exists() || newData.val() === data.val())"
+        },
+        "startedAt": {
+          ".validate": "newData.isNumber()"
+        },
+        "drawOfferBy": {
+          ".validate": "(newData.isString() && newData.val().length > 0 && newData.val().length < 64) && (newData.val() === newData.parent().child('white').val() || newData.val() === newData.parent().child('black').val())"
+        },
+        "challengeId": {
+          ".validate": "newData.isString() && newData.val().length < 64"
+        },
+        "tid": {
+          ".validate": "newData.isString() && newData.val().matches(/^[A-Z0-9]{6}$/) && (!data.exists() || newData.val() === data.val())"
+        },
+        "flag": {
+          ".write": "auth != null && (root.child('games').child($gid).child('white').val() === auth.uid || root.child('games').child($gid).child('black').val() === auth.uid)",
+          ".validate": "newData.hasChildren(['by','reason']) && newData.child('by').val() === auth.uid",
+          "by": {
+            ".validate": "newData.isString()"
+          },
+          "reason": {
+            ".validate": "newData.isString() && newData.val().length <= 200"
+          },
+          "$other": {
+            ".validate": false
+          }
+        },
+        "$other": {
+          ".validate": false
+        }
+      }
+    },
+    "status": {
+      ".indexOn": [
+        "online"
+      ],
+      ".read": "auth != null",
+      "$uid": {
+        ".write": "auth != null && auth.uid === $uid",
+        ".validate": "newData.hasChildren(['online','lastSeen']) && newData.child('online').isBoolean() && newData.child('lastSeen').isNumber()",
+        "online": {
+          ".validate": "newData.isBoolean()"
+        },
+        "lastSeen": {
+          ".validate": "newData.isNumber()"
+        },
+        "$other": {
+          ".validate": false
+        }
+      }
+    },
+    "queue": {
+      "$tc": {
+        ".read": "auth != null",
+        ".indexOn": [
+          "ts"
+        ],
+        ".validate": "$tc.matches(/^[0-9]{1,3}_[0-9]{1,2}$/)",
+        "$gid": {
+          ".write": "auth != null && ((!data.exists() && newData.child('uid').val() === auth.uid && root.child('games').child($gid).child('creator').val() === auth.uid) || (data.exists() && data.child('uid').val() === auth.uid))",
+          ".validate": "newData.hasChildren(['uid','ts'])",
+          "uid": {
+            ".validate": "newData.isString()"
+          },
+          "ts": {
+            ".validate": "newData.isNumber()"
+          },
+          "$other": {
+            ".validate": false
+          }
+        }
+      }
+    },
+    "rooms": {
+      "$code": {
+        ".read": "auth != null",
+        ".write": "auth != null && ((!data.exists() && newData.child('uid').val() === auth.uid && root.child('games').child(newData.child('gid').val()).child('creator').val() === auth.uid) || (data.exists() && data.child('uid').val() === auth.uid))",
+        ".validate": "$code.matches(/^[A-Z0-9]{6}$/) && newData.hasChildren(['gid','uid','ts'])",
+        "gid": {
+          ".validate": "newData.isString()"
+        },
+        "uid": {
+          ".validate": "newData.isString()"
+        },
+        "ts": {
+          ".validate": "newData.isNumber()"
+        },
+        "$other": {
+          ".validate": false
+        }
+      }
+    },
+    "challenges": {
+      "$to": {
+        ".read": "auth != null && auth.uid === $to",
+        "$cid": {
+          ".read": "auth != null && data.child('from').val() === auth.uid",
+          ".write": "auth != null && ((!data.exists() && newData.child('from').val() === auth.uid && newData.child('status').val() === 'pending' && $to !== auth.uid) || (data.exists() && newData.exists() && $to === auth.uid && data.child('status').val() === 'pending' && (newData.child('status').val() === 'declined' || (newData.child('status').val() === 'accepted' && newData.child('gameId').exists()))) || (data.exists() && !newData.exists() && ($to === auth.uid || data.child('from').val() === auth.uid)))",
+          ".validate": "newData.hasChildren(['from','minutes','incMs','status','ts'])",
+          "from": {
+            ".validate": "newData.isString() && (data.exists() ? newData.val() === data.val() : newData.val() === auth.uid)"
+          },
+          "minutes": {
+            ".validate": "newData.isNumber() && newData.val() >= 1 && newData.val() <= 180"
+          },
+          "incMs": {
+            ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 60000"
+          },
+          "status": {
+            ".validate": "newData.isString() && (newData.val() === 'pending' || newData.val() === 'accepted' || newData.val() === 'declined')"
+          },
+          "gameId": {
+            ".validate": "newData.isString()"
+          },
+          "ts": {
+            ".validate": "newData.isNumber()"
+          },
+          "$other": {
+            ".validate": false
+          }
+        }
+      }
+    },
+    "tournamentHosts": {
+      "$tid": {
+        ".read": "auth != null",
+        ".write": "auth != null && !data.exists() && newData.val() === auth.uid",
+        ".validate": "$tid.matches(/^[A-Z0-9]{6}$/) && newData.isString()"
+      }
+    }
+  }
+}

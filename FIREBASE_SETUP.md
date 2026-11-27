@@ -1,0 +1,88 @@
+# Firebase setup (project `hackdavid-ca4c5`)
+
+Supabase has been removed completely. The app now uses:
+
+| Firebase product | Used for |
+|---|---|
+| **Authentication** | E-mail/password, Google, guest (anonymous) accounts |
+| **Realtime Database** | Everything live: presence (online/offline), quick-match queue, private rooms, friend challenges, **the games themselves** (moves, clocks, draw offers, resign) |
+| **Cloud Firestore** | Everything durable/queryable: profiles + unique usernames, leaderboard, friends, cloud progress (settings, history, achievements), **tournaments** (players, pairings, results) |
+
+Config is in `lib/firebase_options.dart` (copied from your `google-services.json`, also kept in `firebase/`). These
+values are identifiers, not secrets; the **rules** protect the data.
+
+## 1. One-time console steps
+
+1. **Authentication -> Sign-in method**: enable **Email/Password**, **Anonymous** and (optional) **Google**.
+2. **Firestore Database -> Create database** (production mode, any region).
+3. **Realtime Database**: your instance `hackdavid-ca4c5-default-rtdb` already exists.
+4. Deploy rules + indexes (needs the Firebase CLI: `npm i -g firebase-tools`, then `firebase login`):
+
+   ```bash
+   firebase deploy --only firestore:rules,firestore:indexes,database
+   ```
+   (`firebase.json` and `.firebaserc` are already in the repo root.) Without deploying, every online feature
+   answers "permission denied". Indexes take a minute or two to build; the tournament lists show a
+   "requires an index" error until they finish.
+5. **Google sign-in only**: Project settings -> your Android app -> add your **SHA-1** (debug and release;
+   `./gradlew signingReport`). Download the new `google-services.json` (it will now contain an `oauth_client`),
+   then copy the **Web client ID** (Authentication -> Google -> Web SDK configuration) into the GitHub secret
+   `GOOGLE_WEB_CLIENT_ID` (or `--dart-define=GOOGLE_WEB_CLIENT_ID=...` locally). Without it the Google button
+   shows a friendly error; everything else works.
+
+## 2. Data model
+
+**Firestore**
+```
+users/{uid}                    username, usernameLower, avatarUrl, rating, played, wins, draws, losses, puzzlePoints
+users/{uid}/private/progress   settings, history (50), achievements, solved puzzles, applied event ids
+users/{uid}/friends/{fid}
+users/{uid}/joined/{tid}
+usernames/{lowercase name}     {uid}   <- document id uniqueness = unique usernames
+tournaments/{CODE}             name, format, time control, host, status, currentRound, playerCount ...
+tournaments/{CODE}/players/{uid}
+tournaments/{CODE}/pairings/r{round}_b{board}   white, black, gameId, result, reportedBy, disputed
+```
+**Realtime Database**
+```
+status/{uid}              {online, lastSeen}            (onDisconnect keeps it honest)
+queue/{minutes_inc}/{gameId}   {uid, ts}                (quick match)
+rooms/{CODE}              {gid, uid, ts}                (private rooms)
+challenges/{toUid}/{id}   {from, minutes, incMs, status, gameId?}
+games/{gameId}            creator, white, black, status, moves "e2e4 e7e5 ...", n, turn, wMs, bMs, lastMoveAt, result, reason, tid?
+tournamentHosts/{CODE}    hostUid                       (lets a host create the games of their tournament)
+```
+
+## 3. Tournaments
+
+* **Host**: Home or Online hub -> Tournaments -> **Host**. Pick Swiss / Round robin / Knockout, time control, size,
+  public or private. The 6-character **code** is the document id: share it, others use "Join with a code".
+* **Players** join during registration. The host presses **Start**; pairings are made and a live game is created for
+  every board. Each player gets a **Play your game** button.
+* Results are written automatically when a game ends (by either player, or by the host's **Sync**). Players can
+  **dispute** a result, the host can set/correct any result (forfeits, drawn knockout games) and **Verify** compares
+  every result with the actual game. When all games of a round are decided the host starts the next round; after the
+  last round the tournament finishes and the winner is recorded.
+* Tournament games are casual (no rating change).
+
+## 4. What the rules guarantee (and what they cannot)
+
+No Cloud Functions are used (they need the paid Blaze plan), so there is no trusted server. The rules enforce what
+can be enforced:
+
+* Only the player to move can append exactly one well-formed move; clocks cannot be inflated (checked against the
+  server clock); only participants can resign, agree draws, or claim a real timeout; a game result must agree with
+  its reason; usernames are unique; rating changes are bounded (+-24 per game added); tournament joins respect
+  capacity; only the host manages a tournament.
+* **Not enforceable in rules**: chess legality and that a claimed checkmate is real. Each client therefore replays the
+  game and, on an illegal opponent move or a bogus claimed result, flags the game as *disputed* (not rated; tournament
+  host decides). Ratings are reported by clients, so a determined cheater can still inflate their own rating within
+  the per-game bound. For fully authoritative ratings/validation, move this logic into Cloud Functions later.
+
+## 5. Notes
+
+* Old Supabase accounts/data are **not migrated**; players register again. Offline stats on the device become the
+  starting profile when the first account is created.
+* Only Android is configured (`flutterfire configure` adds iOS/web).
+* Please run `flutter pub get && flutter analyze && flutter test` once: this code was written without a Flutter SDK
+  available, so it has not been compiled yet. Test a game on two devices/emulators after deploying the rules.

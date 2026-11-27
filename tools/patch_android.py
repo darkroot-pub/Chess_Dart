@@ -120,4 +120,53 @@ if res_src.is_dir():
 if os.environ.get("REQUIRE_RELEASE_SIGNING") == "1" and not (root / "android" / "key.properties").is_file():
     raise SystemExit("REQUIRE_RELEASE_SIGNING=1 but android/key.properties is missing: refusing to build with the debug key.")
 
+# stockfish (latest 1.8.1) still uses jcenter(), which Gradle 9 removed, so ':stockfish' fails to evaluate.
+# Resolve packages, find the plugin through package_config.json and rewrite jcenter() -> mavenCentral().
+# Done here (not only in CI yaml) so it works with any workflow that runs this script.
+def patch_stockfish():
+    import json, subprocess, shutil as sh
+    flutter = sh.which("flutter")
+    if flutter:
+        subprocess.run([flutter, "pub", "get"], cwd=str(root), check=False)
+    cfg = root / ".dart_tool" / "package_config.json"
+    if not cfg.is_file():
+        print("WARNING: package_config.json missing; cannot patch stockfish.")
+        return
+    data = json.loads(cfg.read_text(encoding="utf-8"))
+    for pkg in data.get("packages", []):
+        if pkg.get("name") != "stockfish":
+            continue
+        uri = pkg["rootUri"]
+        base = (cfg.parent / uri).resolve() if not uri.startswith("file:") else pathlib.Path(urllib.parse.unquote(urllib.parse.urlparse(uri).path))
+        for f in (base / "android").glob("build.gradle*"):
+            t = f.read_text(encoding="utf-8")
+            if "jcenter()" in t:
+                f.write_text(t.replace("jcenter()", "mavenCentral()"), encoding="utf-8")
+                print("PATCHED jcenter() in", f)
+            else:
+                print("stockfish gradle already clean:", f)
+
+import pathlib, urllib.parse
+patch_stockfish()
+
+# Android lint ("lintVital*") crashes inside plugin projects (firebase_core: NoSuchMethodError List.removeLast) and
+# is not needed to build the APK. Disable lint tasks in every subproject from the root build script.
+def disable_lint():
+    a = root / "android"
+    kts_root, groovy_root = a / "build.gradle.kts", a / "build.gradle"
+    tag = "// darkchess: disable lint"
+    if kts_root.is_file():
+        f, block = kts_root, f"\n{tag}\nsubprojects {{\n    tasks.configureEach {{\n        if (name.startsWith(\"lint\")) {{ enabled = false }}\n    }}\n}}\n"
+    elif groovy_root.is_file():
+        f, block = groovy_root, f"\n{tag}\nsubprojects {{\n    tasks.configureEach {{ t ->\n        if (t.name.startsWith('lint')) {{ t.enabled = false }}\n    }}\n}}\n"
+    else:
+        print("WARNING: android root build file not found; lint not disabled.")
+        return
+    t = f.read_text(encoding="utf-8")
+    if tag not in t:
+        f.write_text(t + block, encoding="utf-8")
+    print("Lint tasks disabled in", f)
+
+disable_lint()
+
 print("Android manifest and Gradle configuration patched.")

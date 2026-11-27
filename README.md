@@ -1,7 +1,7 @@
 # DarkChess (Flutter Android)
 
 DarkChess is a Flutter chess app with offline play, Dark Chess AI analysis, puzzles, lessons,
-profiles, and optional Supabase multiplayer.
+profiles, Firebase multiplayer (Auth, Realtime Database, Firestore) and tournament hosting.
 
 ## Build an APK with GitHub Actions
 
@@ -18,8 +18,7 @@ split APKs. No Android folder needs to be committed.
 
 Add these under **Repository → Settings → Secrets and variables → Actions**:
 
-- `SUPABASE_URL` — Supabase project URL (optional; online features remain disabled if absent).
-- `SUPABASE_ANON_KEY` — Supabase publishable/anon key (optional).
+- `GOOGLE_WEB_CLIENT_ID` — OAuth *Web* client ID, only needed for Google sign-in (optional).
 - `KEYSTORE_BASE64` — Base64 contents of your own release keystore.
 - `KEYSTORE_PASSWORD` — keystore password.
 - `KEY_ALIAS` — key alias.
@@ -36,9 +35,9 @@ Treat that key as compromised: do not use it for a Play Store release or as a tr
 distribution key. Generate a new keystore and keep it outside the repository. Never upload
 `.jks`, `.b64`, or `key.properties` files to GitHub.
 
-## Supabase
+## Firebase backend
 
-See `SETUP_SUPABASE.md` and `supabase/schema.sql` for the backend setup.
+See `FIREBASE_SETUP.md` (console steps, rules deployment, what each database is used for).
 
 
 ## Android build compatibility
