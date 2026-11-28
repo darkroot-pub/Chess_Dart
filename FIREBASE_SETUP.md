@@ -1,4 +1,4 @@
-# Firebase setup (project `hackdavid-ca4c5`)
+# Firebase setup (project `chess-19a30`)
 
 Supabase has been removed completely. The app now uses:
 
@@ -15,7 +15,7 @@ values are identifiers, not secrets; the **rules** protect the data.
 
 1. **Authentication -> Sign-in method**: enable **Email/Password**, **Anonymous** and (optional) **Google**.
 2. **Firestore Database -> Create database** (production mode, any region).
-3. **Realtime Database**: your instance `hackdavid-ca4c5-default-rtdb` already exists.
+3. **Realtime Database**: your instance `chess-19a30-default-rtdb` (Asia Southeast) already exists.
 4. Deploy rules + indexes (needs the Firebase CLI: `npm i -g firebase-tools`, then `firebase login`):
 
    ```bash
