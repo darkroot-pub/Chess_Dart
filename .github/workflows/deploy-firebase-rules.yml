@@ -1,7 +1,7 @@
 name: Deploy Firebase rules
 
 # Publishes firebase/firestore.rules, firebase/firestore.indexes.json and firebase/database.rules.json to project
-# hackdavid-ca4c5. Run it from the GitHub app/website: Actions -> "Deploy Firebase rules" -> Run workflow.
+# chess-19a30. Run it from the GitHub app/website: Actions -> "Deploy Firebase rules" -> Run workflow.
 # One-time setup: Firebase console -> Project settings -> Service accounts -> "Generate new private key", then add the
 # whole downloaded JSON as the repository secret FIREBASE_SERVICE_ACCOUNT.
 on:
@@ -39,5 +39,5 @@ jobs:
           set -euo pipefail
           printf '%s' "$FIREBASE_SERVICE_ACCOUNT" > "$RUNNER_TEMP/sa.json"
           export GOOGLE_APPLICATION_CREDENTIALS="$RUNNER_TEMP/sa.json"
-          npx --yes firebase-tools@13.29.1 deploy --only firestore:rules,firestore:indexes,database --project hackdavid-ca4c5 --non-interactive
+          npx --yes firebase-tools@13.29.1 deploy --only firestore:rules,firestore:indexes,database --project chess-19a30 --non-interactive
           rm -f "$RUNNER_TEMP/sa.json"

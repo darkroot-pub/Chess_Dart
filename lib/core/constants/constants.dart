@@ -3,7 +3,11 @@ import 'package:flutter/material.dart';
 class FirebaseConfig {
   /// OAuth *Web application* client ID (Firebase console -> Authentication -> Sign-in method -> Google ->
   /// "Web SDK configuration"). Needed by native Google sign-in to mint the ID token.
-  static const googleWebClientId = String.fromEnvironment('GOOGLE_WEB_CLIENT_ID');
+  static const _envWebClientId = String.fromEnvironment('GOOGLE_WEB_CLIENT_ID');
+
+  /// Web client of the Firebase project (from google-services.json). The GOOGLE_WEB_CLIENT_ID build secret overrides it.
+  static const _defaultWebClientId = '937119390492-cr4b7tgmssi6d4tijfanm67ikjgev09l.apps.googleusercontent.com';
+  static String get googleWebClientId => _envWebClientId.isNotEmpty ? _envWebClientId : _defaultWebClientId;
 }
 
 const List<String> kPieceSets = [

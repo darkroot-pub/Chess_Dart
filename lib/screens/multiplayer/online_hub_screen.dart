@@ -170,7 +170,24 @@ class _OnlineHubScreenState extends State<OnlineHubScreen> {
                 const SizedBox(height: 4),
                 Text(sb.profileError!, style: const TextStyle(fontSize: 13)),
                 const SizedBox(height: 8),
-                FilledButton(onPressed: busy ? null : () => _run(() async { await sb.ensureProfile(); await _refresh(); }), child: const Text('Retry')),
+                Wrap(spacing: 8, children: [
+                  FilledButton(onPressed: busy ? null : () => _run(() async { await sb.ensureProfile(); await _refresh(); }), child: const Text('Retry')),
+                  OutlinedButton(
+                    onPressed: () async {
+                      final r = await sb.diagnose();
+                      if (!mounted) return;
+                      showDialog<void>(context: context, builder: (c) => AlertDialog(
+                        title: const Text('Diagnostics'),
+                        content: SingleChildScrollView(child: SelectableText(r, style: const TextStyle(fontSize: 12, fontFamily: 'monospace'))),
+                        actions: [
+                          TextButton(onPressed: () { Clipboard.setData(ClipboardData(text: r)); Navigator.pop(c); }, child: const Text('Copy')),
+                          TextButton(onPressed: () => Navigator.pop(c), child: const Text('Close')),
+                        ],
+                      ));
+                    },
+                    child: const Text('Diagnose'),
+                  ),
+                ]),
               ])),
             ),
           if (error != null) Padding(padding: const EdgeInsets.only(bottom: 8), child: Text(error!, style: const TextStyle(color: C.error))),

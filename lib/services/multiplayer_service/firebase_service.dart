@@ -226,6 +226,35 @@ class FirebaseService {
     throw 'Could not create your profile (${lastErr ?? 'unknown'}). The deployed firestore.rules may be older than the app: publish firebase/firestore.rules again.';
   }
 
+  /// Step-by-step check that tells exactly where Firestore access breaks (shown by the "Diagnose" button).
+  Future<String> diagnose() async {
+    final u = user;
+    if (u == null) return 'Not signed in.';
+    final out = StringBuffer('Project: ${Firebase.app().options.projectId}\nUser: ${u.uid}${u.isAnonymous ? ' (guest)' : ''}\n');
+    String code(Object e) => e is FirebaseException ? '${e.code} (${e.message})' : '$e';
+    Future<void> step(String label, Future<void> Function() f) async {
+      try {
+        await f().timeout(const Duration(seconds: 15));
+        out.writeln('OK    $label');
+      } catch (e) {
+        out.writeln('FAIL  $label -> ${code(e)}');
+      }
+    }
+    try { await u.getIdToken(true); out.writeln('OK    auth token'); } catch (e) { out.writeln('FAIL  auth token -> ${code(e)}'); }
+    await step('read users/${u.uid}', () => _users.doc(u.uid).get());
+    await step('read usernames/zzzz', () => db.collection('usernames').doc('zzzz').get());
+    final diag = _users.doc(u.uid).collection('private').doc('diag');
+    await step('write users/uid/private/diag (simple rule)', () => diag.set({
+          'applied': <String>[], 'solved': <String>[], 'ach': <String>[], 'settings': <String, dynamic>{},
+          'settingsTs': 0, 'history': <dynamic>[], 'updatedAt': FieldValue.serverTimestamp(),
+        }));
+    await step('delete users/uid/private/diag', () => diag.delete());
+    out.writeln('\nLast profile error: ${profileError ?? 'none'}');
+    out.writeln('\nread FAIL permission-denied = rules not published to THIS project/database, or App Check enforcement is ON for Firestore.');
+    out.writeln('read OK but profile fails = rule/data mismatch: send me this report.');
+    return out.toString();
+  }
+
   Future<Map<String, dynamic>?> myProfile() async {
     final id = uid;
     if (id == null) return null;
