@@ -39,7 +39,8 @@ State-changing calls require `Authorization: Bearer <Firebase ID token>`. Engine
    - `FIREBASE_DATABASE_URL` = `https://chess-19a30-default-rtdb.asia-southeast1.firebasedatabase.app`
    - `DARKCHESS_APP_KEY` = a random string you generate (secret; also set as the GitHub secret `BACKEND_APP_KEY`).
    - `PORT` = the port Wispbyte assigns.
-   - Optional: `STOCKFISH_PATH`, `STOCKFISH_MAX_MS`, `PUZZLE_FILE`.
+   - Optional: `STOCKFISH_PATH`, `STOCKFISH_MAX_MS` (default 1500), `STOCKFISH_THREADS` (default 1), `PUZZLE_FILE`.
+     Keep threads at 1 on the free plan: Stockfish otherwise uses every core and trips Wispbyte’s CPU limit.
    - Leave `PY_PACKAGES` **empty**. If it contains `fastapi`, Wispbyte installs the
      newest version on every boot and then `requirements.txt` downgrades it again,
      which wastes ~90 seconds per restart. `requirements.txt` already pins everything.

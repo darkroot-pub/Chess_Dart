@@ -67,7 +67,8 @@ class Engine:
 
     def __init__(self) -> None:
         self.path = os.environ.get("STOCKFISH_PATH", "./stockfish")
-        self.max_ms = int(os.environ.get("STOCKFISH_MAX_MS", "3000"))
+        self.max_ms = int(os.environ.get("STOCKFISH_MAX_MS", "1500"))
+        self.threads = max(1, min(4, int(os.environ.get("STOCKFISH_THREADS", "1"))))
         self._gate = threading.BoundedSemaphore(1)
         self._cache: OrderedDict[tuple, Any] = OrderedDict()
         self._lock = threading.Lock()
@@ -103,7 +104,9 @@ class Engine:
                     return hit
             if not self.available:
                 raise RuntimeError("Stockfish binary is not installed on this server")
-            uci = ["uci", "isready"]
+            # Wispbyte free plan enforces a CPU limit; Stockfish defaults to one
+            # thread per available core, which trips it instantly.
+            uci = ["uci", "isready", f"setoption name Threads value {self.threads}"]
             if uci_elo is not None:
                 uci.append(f"setoption name UCI_LimitStrength value true")
                 uci.append(f"setoption name UCI_Elo value {max(1320, min(3190, int(uci_elo)))}")
