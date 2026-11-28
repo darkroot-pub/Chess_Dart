@@ -23,11 +23,13 @@ keystore.b64
 # Secrets: never commit
 .env
 .env.*
+!.env.example
 *.pem
 *.p12
 *.keystore
 firebase/.firebase/
 .firebase/
+backend.zip
 firebase-debug.log
 android/app/release.jks
 android/key.properties

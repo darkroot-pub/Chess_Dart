@@ -34,16 +34,32 @@ State-changing calls require `Authorization: Bearer <Firebase ID token>`. Engine
 3. Upload a **Linux x86_64 Stockfish binary** as `backend/stockfish` and `chmod +x stockfish`.
    The Android `libstockfish.so` cannot run there. A current binary with its NNUE net is ~110 MB, well inside 1 GB.
 4. Install packages once in the console: `pip install -r requirements.txt`.
-5. Set environment variables in Startup:
-   - `FIREBASE_SERVICE_ACCOUNT_JSON` = full service-account JSON on one line (secret; never commit it).
+5. Configure the variables. **Two ways — pick one:**
+
+   **A. `.env` file (recommended).** Create a file named exactly `.env` in the same
+   folder as `app.py` (`/home/container/.env`) via Files → New File, or upload the
+   prepared `.env`. The app calls `python-dotenv`'s `load_dotenv()` before importing
+   anything that reads `os.environ`, because Wispbyte does **not** load `.env` by
+   itself. Copy `.env.example` and fill in:
+
+   - `PORT` = the number after the colon in Console → Server info → Address (e.g. `10853`)
+   - `DARKCHESS_APP_KEY` = the same value as the GitHub secret `BACKEND_APP_KEY`
    - `FIREBASE_DATABASE_URL` = `https://chess-19a30-default-rtdb.asia-southeast1.firebasedatabase.app`
-   - `DARKCHESS_APP_KEY` = a random string you generate (secret; also set as the GitHub secret `BACKEND_APP_KEY`).
-   - `PORT` = the port Wispbyte assigns.
-   - Optional: `STOCKFISH_PATH`, `STOCKFISH_MAX_MS` (default 1500), `STOCKFISH_THREADS` (default 1), `PUZZLE_FILE`.
-     Keep threads at 1 on the free plan: Stockfish otherwise uses every core and trips Wispbyte’s CPU limit.
-   - Leave `PY_PACKAGES` **empty**. If it contains `fastapi`, Wispbyte installs the
-     newest version on every boot and then `requirements.txt` downgrades it again,
-     which wastes ~90 seconds per restart. `requirements.txt` already pins everything.
+   - `FIREBASE_SERVICE_ACCOUNT_JSON` = the **entire** service-account JSON on **one line**.
+     Generate that line with:
+     ```bash
+     python3 -c "import json;print(json.dumps(json.load(open('key.json')),separators=(',',':')))"
+     ```
+     No quotes around it in `.env`; a multi-line JSON value will not parse.
+   - Optional: `STOCKFISH_PATH`, `STOCKFISH_MAX_MS` (default 1500),
+     `STOCKFISH_THREADS` (default 1), `PUZZLE_FILE`. Keep threads at 1 on the free
+     plan: Stockfish otherwise uses every core and trips Wispbyte’s CPU limit.
+
+   **B. Startup → Environment fields.** The panel injects these as real process
+   variables, and they take precedence over `.env`. Use the same keys/values above.
+   Either way, leave `PY_PACKAGES` **empty**: if it contains `fastapi`, Wispbyte
+   installs the newest version every boot and `requirements.txt` downgrades it
+   again, wasting ~90 seconds per restart.
 6. Startup: either mode works, because `app.py` has a `__main__` block.
    - Wispbyte Python egg: set `PY_FILE=app.py` (default startup is fine).
    - Custom startup command field:

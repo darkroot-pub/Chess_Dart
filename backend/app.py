@@ -5,6 +5,13 @@ import os
 import secrets
 from typing import Any
 
+from dotenv import load_dotenv
+
+# Wispbyte's panel injects Startup -> Environment vars into the process, but a
+# .env file in the container is NOT loaded automatically. Load it before any
+# module below reads os.environ; real environment vars still win over .env.
+load_dotenv(os.path.join(os.path.dirname(__file__), ".env"))
+
 from fastapi import Depends, FastAPI, Header, HTTPException
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from pydantic import BaseModel, Field
