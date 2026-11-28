@@ -40,13 +40,21 @@ State-changing calls require `Authorization: Bearer <Firebase ID token>`. Engine
    - `DARKCHESS_APP_KEY` = a random string you generate (secret; also set as the GitHub secret `BACKEND_APP_KEY`).
    - `PORT` = the port Wispbyte assigns.
    - Optional: `STOCKFISH_PATH`, `STOCKFISH_MAX_MS`, `PUZZLE_FILE`.
-6. Startup command:
+   - Leave `PY_PACKAGES` **empty**. If it contains `fastapi`, Wispbyte installs the
+     newest version on every boot and then `requirements.txt` downgrades it again,
+     which wastes ~90 seconds per restart. `requirements.txt` already pins everything.
+6. Startup: either mode works, because `app.py` has a `__main__` block.
+   - Wispbyte Python egg: set `PY_FILE=app.py` (default startup is fine).
+   - Custom startup command field:
 
 ```bash
 python -m uvicorn app:app --host 0.0.0.0 --port ${PORT:-8000}
 ```
 
 7. Check `GET /health` → `{"ok":true,"engine":true,...}`.
+   If the log ends with `Exit code: 0` right after the startup command, the file
+   was loaded but no server was started — re-upload `app.py` (the old copy has no
+   `__main__` block).
 8. Set the GitHub repository variable `BACKEND_URL` to the full HTTPS URL (no trailing slash), and the secret `BACKEND_APP_KEY` to the same key. The APK build injects both with `--dart-define`.
 
 ## Local test

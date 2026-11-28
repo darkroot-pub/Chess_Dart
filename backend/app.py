@@ -243,3 +243,11 @@ async def notify(body: NotifyRequest, user: dict[str, Any] = Depends(current_use
         return await run_in_threadpool(send_push, body.token, body.title, body.body)
     except Exception as exc:
         raise HTTPException(502, f"Push failed: {exc}") from exc
+
+
+if __name__ == "__main__":
+    # Wispbyte's Python egg starts the file with `python app.py`; without this
+    # guard uvicorn is never started and the process exits 0 immediately.
+    import uvicorn
+
+    uvicorn.run(app, host="0.0.0.0", port=int(os.environ.get("PORT", "8000")))
