@@ -13,7 +13,12 @@
           "package_name": "com.darkroot.darkchess"
         }
       },
-      "oauth_client": [],
+      "oauth_client": [
+        {
+          "client_id": "110531646012-34ege6nb01c9i4mskm0vj8bqu9tdlmbt.apps.googleusercontent.com",
+          "client_type": 3
+        }
+      ],
       "api_key": [
         {
           "current_key": "AIzaSyDgE0AsMAUAePHBoA1HqWOUOaDxtei4Yvc"
@@ -21,7 +26,12 @@
       ],
       "services": {
         "appinvite_service": {
-          "other_platform_oauth_client": []
+          "other_platform_oauth_client": [
+            {
+              "client_id": "110531646012-34ege6nb01c9i4mskm0vj8bqu9tdlmbt.apps.googleusercontent.com",
+              "client_type": 3
+            }
+          ]
         }
       }
     }

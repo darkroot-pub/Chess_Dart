@@ -175,9 +175,19 @@ class TournamentService {
     final prof = await fb.myProfile();
     final host = '${prof?['username'] ?? 'Host'}';
     final rnd = Random.secure();
+    var lastDenied = false;
     for (var i = 0; i < 8; i++) {
       final code = List.generate(6, (_) => _alphabet[rnd.nextInt(_alphabet.length)]).join();
-      if (!await _games.claimTournamentId(code)) continue; // id already used by another host
+      bool claimed;
+      try {
+        claimed = await _games.claimTournamentId(code);
+      } on FirebaseException catch (e) {
+        if (e.code == 'permission-denied') {
+          throw 'Realtime Database refused the tournament code (tournamentHosts). Deploy firebase/database.rules.json: firebase deploy --only database';
+        }
+        throw 'Realtime Database error (${e.code}): ${e.message}';
+      }
+      if (!claimed) continue; // id already used by another host
       try {
         await _col.doc(code).set({
           'name': name,
@@ -199,9 +209,13 @@ class TournamentService {
         return code;
       } on FirebaseException catch (e) {
         if (e.code != 'permission-denied') rethrow;
+        lastDenied = true;
       }
     }
-    throw 'Could not create the tournament. Is firestore.rules deployed? (see FIREBASE_SETUP.md)';
+    if (lastDenied) {
+      throw 'Firestore refused the tournament (permission denied). Deploy the latest firebase/firestore.rules and make sure you are signed in with a profile (not a fresh guest without a username).';
+    }
+    throw 'Could not get a free tournament code. Try again.';
   }
 
   Future<void> join(Tournament t) async {
