@@ -8,7 +8,12 @@ service cloud.firestore {
 
     function signedIn() { return request.auth != null; }
     function isOwner(uid) { return request.auth != null && request.auth.uid == uid; }
-    function docPath(p) { return /databases/$(database)/documents/$(p); }
+    // NOTE: interpolating a string containing '/' into a path (e.g. $(p)) makes Firestore treat it as ONE
+    // escaped segment, so helpers must interpolate each path segment separately.
+    function userPath(uid) { return /databases/$(database)/documents/users/$(uid); }
+    function usernamePath(name) { return /databases/$(database)/documents/usernames/$(name); }
+    function tournamentPath(tid) { return /databases/$(database)/documents/tournaments/$(tid); }
+    function playerPath(tid, pid) { return /databases/$(database)/documents/tournaments/$(tid)/players/$(pid); }
 
     // ------------------------------------------------------------------ profiles
     function validProfile(d) {
@@ -37,8 +42,8 @@ service cloud.firestore {
         && (math.abs(request.resource.data.rating - 1200) <= 24 * request.resource.data.played || request.resource.data.rating == 100)
         && request.resource.data.createdAt == request.time
         && request.resource.data.updatedAt == request.time
-        && existsAfter(docPath('usernames/' + request.resource.data.usernameLower))
-        && getAfter(docPath('usernames/' + request.resource.data.usernameLower)).data.uid == uid;
+        && existsAfter(usernamePath(request.resource.data.usernameLower))
+        && getAfter(usernamePath(request.resource.data.usernameLower)).data.uid == uid;
 
       // Owner may update stats only in a believable way: counters never go down, the rating moves at most 24 per
       // game added, and a changed username must be reserved in the same batch.
@@ -56,8 +61,8 @@ service cloud.firestore {
         && request.resource.data.puzzlePoints - resource.data.puzzlePoints <= 100000
         && math.abs(request.resource.data.rating - resource.data.rating) <= 24 * (request.resource.data.played - resource.data.played)
         && (request.resource.data.usernameLower == resource.data.usernameLower
-            || (existsAfter(docPath('usernames/' + request.resource.data.usernameLower))
-                && getAfter(docPath('usernames/' + request.resource.data.usernameLower)).data.uid == uid));
+            || (existsAfter(usernamePath(request.resource.data.usernameLower))
+                && getAfter(usernamePath(request.resource.data.usernameLower)).data.uid == uid));
 
       allow delete: if false;
 
@@ -75,14 +80,14 @@ service cloud.firestore {
 
       match /friends/{friendId} {
         allow read: if isOwner(uid);
-        allow create: if isOwner(uid) && friendId != uid && exists(docPath('users/' + friendId));
+        allow create: if isOwner(uid) && friendId != uid && exists(userPath(friendId));
         allow delete: if isOwner(uid);
       }
 
       // Tournaments the user joined (for the "Mine" tab).
       match /joined/{tid} {
         allow read: if isOwner(uid);
-        allow create: if isOwner(uid) && exists(docPath('tournaments/' + tid));
+        allow create: if isOwner(uid) && exists(tournamentPath(tid));
         allow delete: if isOwner(uid);
       }
     }
@@ -94,22 +99,22 @@ service cloud.firestore {
         && request.resource.data.keys().hasOnly(['uid'])
         && request.resource.data.uid == request.auth.uid
         && name.matches('^[a-z0-9_.-]{3,20}$')
-        && existsAfter(docPath('users/' + request.auth.uid))
-        && getAfter(docPath('users/' + request.auth.uid)).data.usernameLower == name;
+        && existsAfter(userPath(request.auth.uid))
+        && getAfter(userPath(request.auth.uid)).data.usernameLower == name;
       allow update: if false;
       allow delete: if signedIn() && resource.data.uid == request.auth.uid;
     }
 
     // ------------------------------------------------------------------ tournaments
     function isHost(tid) {
-      return signedIn() && get(docPath('tournaments/' + tid)).data.hostId == request.auth.uid;
+      return signedIn() && get(tournamentPath(tid)).data.hostId == request.auth.uid;
     }
 
     function validNewTournament(tid, d) {
       return d.keys().hasOnly(['name', 'description', 'hostId', 'hostName', 'format', 'minutes', 'incSec', 'rounds', 'maxPlayers', 'playerCount', 'currentRound', 'status', 'visibility', 'startsAt', 'createdAt'])
         && tid.matches('^[A-Z0-9]{6}$')
         && d.hostId == request.auth.uid
-        && d.hostName == get(docPath('users/' + request.auth.uid)).data.username
+        && d.hostName == get(userPath(request.auth.uid)).data.username
         && d.name is string && d.name.size() >= 3 && d.name.size() <= 40
         && d.description is string && d.description.size() <= 200
         && d.format in ['swiss', 'roundRobin', 'knockout']
@@ -145,12 +150,12 @@ service cloud.firestore {
           && resource.data.status == 'registration'
           && ((request.resource.data.playerCount == resource.data.playerCount + 1
                 && request.resource.data.playerCount <= resource.data.maxPlayers
-                && !exists(docPath('tournaments/' + tid + '/players/' + request.auth.uid))
-                && existsAfter(docPath('tournaments/' + tid + '/players/' + request.auth.uid)))
+                && !exists(playerPath(tid, request.auth.uid))
+                && existsAfter(playerPath(tid, request.auth.uid)))
               || (request.resource.data.playerCount == resource.data.playerCount - 1
                 && request.resource.data.playerCount >= 0
-                && exists(docPath('tournaments/' + tid + '/players/' + request.auth.uid))
-                && !existsAfter(docPath('tournaments/' + tid + '/players/' + request.auth.uid)))))
+                && exists(playerPath(tid, request.auth.uid))
+                && !existsAfter(playerPath(tid, request.auth.uid)))))
       );
 
       allow delete: if false;
@@ -159,14 +164,14 @@ service cloud.firestore {
         allow read: if signedIn();
         // names and ratings are copied from the real profile, so nobody can pose as a stronger player
         allow create: if isOwner(pid)
-          && get(docPath('tournaments/' + tid)).data.status == 'registration'
+          && get(tournamentPath(tid)).data.status == 'registration'
           && request.resource.data.keys().hasOnly(['name', 'rating', 'avatarUrl', 'joinedAt'])
-          && request.resource.data.name == get(docPath('users/' + pid)).data.username
-          && request.resource.data.rating == get(docPath('users/' + pid)).data.rating
+          && request.resource.data.name == get(userPath(pid)).data.username
+          && request.resource.data.rating == get(userPath(pid)).data.rating
           && request.resource.data.avatarUrl is string
           && request.resource.data.joinedAt == request.time;
         allow delete: if (isOwner(pid) || isHost(tid))
-          && get(docPath('tournaments/' + tid)).data.status == 'registration';
+          && get(tournamentPath(tid)).data.status == 'registration';
         allow update: if false;
       }
 
@@ -179,7 +184,7 @@ service cloud.firestore {
           // a player reports the result of their own game, once
           || ((request.auth.uid == resource.data.white || request.auth.uid == resource.data.black)
               && resource.data.result == null
-              && get(docPath('tournaments/' + tid)).data.status == 'running'
+              && get(tournamentPath(tid)).data.status == 'running'
               && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['result', 'reportedBy'])
               && request.resource.data.result in ['1-0', '0-1', '1/2-1/2']
               && request.resource.data.reportedBy == request.auth.uid)
