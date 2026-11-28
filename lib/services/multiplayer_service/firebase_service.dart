@@ -152,6 +152,9 @@ class FirebaseService {
   /// Why the last attempt to create/load the profile failed (null when it worked). Shown in the UI.
   String? profileError;
 
+  /// Last error of an action the user ran (e.g. creating a tournament); printed by [diagnose].
+  String? lastActionError;
+
   static const String _rulesMsg =
       'Firestore refused to read/create your profile. The Firestore rules are not published yet: open Firebase console -> '
       'Firestore Database -> Rules, paste firebase/firestore.rules and press Publish (or run the "Deploy Firebase rules" '
@@ -259,7 +262,13 @@ class FirebaseService {
     await step('firestore: my hosted tournaments (needs index)', () => db.collection('tournaments').where('hostId', isEqualTo: u.uid).orderBy('createdAt', descending: true).limit(1).get());
     await step('realtime db: read tournamentHosts', () => FirebaseDatabase.instance.ref('tournamentHosts/ZZZZZZ').get());
     await step('realtime db: online query (needs .indexOn online)', () => FirebaseDatabase.instance.ref('status').orderByChild('online').equalTo(true).limitToFirst(1).get());
-    out.writeln('\nLast profile error: ${profileError ?? 'none'}');
+    await step('realtime db: WRITE tournamentHosts (claims one unused code)', () async {
+      final code = 'DG${(DateTime.now().millisecondsSinceEpoch % 10000).toString().padLeft(4, '0')}';
+      final r = await FirebaseDatabase.instance.ref('tournamentHosts/$code').runTransaction((cur) => cur != null ? Transaction.abort() : Transaction.success(u.uid));
+      if (!r.committed) throw 'transaction not committed';
+    });
+    out.writeln('\nLast tournament/action error: ${lastActionError ?? 'none'}');
+    out.writeln('Last profile error: ${profileError ?? 'none'}');
     out.writeln('\nread FAIL permission-denied = rules not published to THIS project/database, or App Check enforcement is ON for Firestore.');
     out.writeln('read OK but profile fails = rule/data mismatch: send me this report.');
     return out.toString();

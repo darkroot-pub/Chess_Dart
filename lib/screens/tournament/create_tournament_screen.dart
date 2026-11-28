@@ -60,6 +60,7 @@ class _CreateTournamentScreenState extends State<CreateTournamentScreen> {
       );
       if (mounted) Navigator.of(context).pop(id);
     } catch (e) {
+      FirebaseService.instance.lastActionError = '$e';
       if (mounted) setState(() { busy = false; error = FirebaseService.friendly(e); });
     }
   }
