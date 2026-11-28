@@ -27,11 +27,12 @@ values are identifiers, not secrets; the **rules** protect the data.
    (`firebase.json` and `.firebaserc` are already in the repo root.) Without deploying, every online feature
    answers "permission denied". Indexes take a minute or two to build; the tournament lists show a
    "requires an index" error until they finish.
-5. **Google sign-in only**: Project settings -> your Android app -> add your **SHA-1** (debug and release;
-   `./gradlew signingReport`). Download the new `google-services.json` (it will now contain an `oauth_client`),
-   then copy the **Web client ID** (Authentication -> Google -> Web SDK configuration) into the GitHub secret
-   `GOOGLE_WEB_CLIENT_ID` (or `--dart-define=GOOGLE_WEB_CLIENT_ID=...` locally). Without it the Google button
-   shows a friendly error; everything else works.
+5. **Google sign-in only**: Project settings -> your Android app -> add your **SHA-1/SHA-256** fingerprints
+   (debug and release; `./gradlew signingReport` or `apksigner verify --print-certs app.apk`). Download the new
+   `google-services.json` into `firebase/`. The build reads the **Web client ID** (`client_type: 3`) directly
+   from that file and passes it as `GOOGLE_WEB_CLIENT_ID`, so no GitHub secret is needed. Locally you can pass
+   `--dart-define=GOOGLE_WEB_CLIENT_ID=...` if you build outside Actions. Without it the Google button shows a
+   friendly error; everything else works.
 
 ## 2. Data model
 
