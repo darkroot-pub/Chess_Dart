@@ -84,10 +84,12 @@ class NotifyRequest(BaseModel):
 
 async def current_user(
     creds: HTTPAuthorizationCredentials | None = Depends(security),
+    x_darkchess_app_key: str | None = Header(default=None),
     x_app_key: str | None = Header(default=None),
 ) -> dict[str, Any]:
     key = os.environ.get("DARKCHESS_APP_KEY")
-    if key and x_app_key and secrets.compare_digest(key, x_app_key):
+    sent = x_darkchess_app_key or x_app_key
+    if key and sent and secrets.compare_digest(key, sent):
         return {"uid": "app-key", "app": True}
     if creds is None or not creds.credentials:
         raise HTTPException(401, "Missing Firebase ID token")
