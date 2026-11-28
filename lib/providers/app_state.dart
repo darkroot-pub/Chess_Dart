@@ -225,7 +225,7 @@ class AppState extends ChangeNotifier {
   /// Adopts the server's authoritative copy, then re-applies events that are still waiting to be sent.
   void _applyServer(Map<String, dynamic> r) {
     final rs = PlayerStats.fromJson(Map<String, dynamic>.from(r['stats'] ?? {}));
-    rs.username = stats.username; // the name comes from the profiles table
+    rs.username = stats.username; // the name comes from the Firestore profile
     rs.achievements = {...rs.achievements, ...stats.achievements};
     rs.solved = {...rs.solved, ...stats.solved};
     for (final e in _pendingGames) {

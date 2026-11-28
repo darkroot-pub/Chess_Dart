@@ -3,6 +3,7 @@ import 'dart:math';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:firebase_core/firebase_core.dart';
+import 'package:firebase_database/firebase_database.dart';
 import 'package:flutter/foundation.dart';
 import 'package:google_sign_in/google_sign_in.dart';
 import '../../core/constants/constants.dart';
@@ -249,6 +250,15 @@ class FirebaseService {
           'settingsTs': 0, 'history': <dynamic>[], 'updatedAt': FieldValue.serverTimestamp(),
         }));
     await step('delete users/uid/private/diag', () => diag.delete());
+    await step('profile exists with a valid username', () async {
+      final d = (await _users.doc(u.uid).get()).data();
+      if (d == null) throw 'users/${u.uid} does not exist';
+      if (!validName('${d['username']}')) throw 'invalid username ${d['username']}';
+    });
+    await step('firestore: public tournaments list (needs index)', () => db.collection('tournaments').where('visibility', isEqualTo: 'public').orderBy('createdAt', descending: true).limit(1).get());
+    await step('firestore: my hosted tournaments (needs index)', () => db.collection('tournaments').where('hostId', isEqualTo: u.uid).orderBy('createdAt', descending: true).limit(1).get());
+    await step('realtime db: read tournamentHosts', () => FirebaseDatabase.instance.ref('tournamentHosts/ZZZZZZ').get());
+    await step('realtime db: online query (needs .indexOn online)', () => FirebaseDatabase.instance.ref('status').orderByChild('online').equalTo(true).limitToFirst(1).get());
     out.writeln('\nLast profile error: ${profileError ?? 'none'}');
     out.writeln('\nread FAIL permission-denied = rules not published to THIS project/database, or App Check enforcement is ON for Firestore.');
     out.writeln('read OK but profile fails = rule/data mismatch: send me this report.');

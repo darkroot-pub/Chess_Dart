@@ -60,11 +60,22 @@ class RealtimeService {
 
   /// Uids that are online right now (at most [limit]).
   Future<List<String>> onlineUids({int limit = 60}) async {
-    final snap = await db.ref('status').orderByChild('online').equalTo(true).limitToFirst(limit).get();
     final out = <String>[];
-    for (final c in snap.children) {
-      final k = c.key;
-      if (k != null) out.add(k);
+    try {
+      final snap = await db.ref('status').orderByChild('online').equalTo(true).limitToFirst(limit).get();
+      for (final c in snap.children) {
+        final k = c.key;
+        if (k != null) out.add(k);
+      }
+    } catch (_) {
+      // The published rules have no ".indexOn": "online" for /status (firebase/database.rules.json has it).
+      // Fall back to reading the newest entries and filtering here, so the lobby still works.
+      final snap = await db.ref('status').orderByKey().limitToLast(200).get();
+      for (final c in snap.children) {
+        final v = c.value;
+        if (c.key != null && v is Map && v['online'] == true) out.add(c.key!);
+        if (out.length >= limit) break;
+      }
     }
     return out;
   }
