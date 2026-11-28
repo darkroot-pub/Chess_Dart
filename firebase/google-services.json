@@ -1,34 +1,34 @@
 {
   "project_info": {
-    "project_number": "110531646012",
-    "firebase_url": "https://hackdavid-ca4c5-default-rtdb.firebaseio.com",
-    "project_id": "hackdavid-ca4c5",
-    "storage_bucket": "hackdavid-ca4c5.firebasestorage.app"
+    "project_number": "937119390492",
+    "firebase_url": "https://chess-19a30-default-rtdb.asia-southeast1.firebasedatabase.app",
+    "project_id": "chess-19a30",
+    "storage_bucket": "chess-19a30.firebasestorage.app"
   },
   "client": [
     {
       "client_info": {
-        "mobilesdk_app_id": "1:110531646012:android:406bf75f40335e707b6939",
+        "mobilesdk_app_id": "1:937119390492:android:0fbaddd1583de290ee78d9",
         "android_client_info": {
           "package_name": "com.darkroot.darkchess"
         }
       },
       "oauth_client": [
         {
-          "client_id": "110531646012-34ege6nb01c9i4mskm0vj8bqu9tdlmbt.apps.googleusercontent.com",
+          "client_id": "937119390492-cr4b7tgmssi6d4tijfanm67ikjgev09l.apps.googleusercontent.com",
           "client_type": 3
         }
       ],
       "api_key": [
         {
-          "current_key": "AIzaSyDgE0AsMAUAePHBoA1HqWOUOaDxtei4Yvc"
+          "current_key": "AIzaSyCF3z3RrWE55YGMEJHCa3PkCk9UJqMn-xs"
         }
       ],
       "services": {
         "appinvite_service": {
           "other_platform_oauth_client": [
             {
-              "client_id": "110531646012-34ege6nb01c9i4mskm0vj8bqu9tdlmbt.apps.googleusercontent.com",
+              "client_id": "937119390492-cr4b7tgmssi6d4tijfanm67ikjgev09l.apps.googleusercontent.com",
               "client_type": 3
             }
           ]
