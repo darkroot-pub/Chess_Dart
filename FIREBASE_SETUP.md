@@ -1,6 +1,6 @@
-# Firebase setup (project `chess-19a30`)
+# Firebase setup (project `hackdavid-ca4c5`)
 
-The app uses Firebase only (no other backend). It uses:
+Supabase has been removed completely. The app now uses:
 
 | Firebase product | Used for |
 |---|---|
@@ -15,12 +15,15 @@ values are identifiers, not secrets; the **rules** protect the data.
 
 1. **Authentication -> Sign-in method**: enable **Email/Password**, **Anonymous** and (optional) **Google**.
 2. **Firestore Database -> Create database** (production mode, any region).
-3. **Realtime Database**: your instance `chess-19a30-default-rtdb (asia-southeast1)` already exists.
+3. **Realtime Database**: your instance `hackdavid-ca4c5-default-rtdb` already exists.
 4. Deploy rules + indexes (needs the Firebase CLI: `npm i -g firebase-tools`, then `firebase login`):
 
    ```bash
    firebase deploy --only firestore:rules,firestore:indexes,database
    ```
+   This deploys THREE things: Firestore rules, Firestore indexes and the Realtime Database rules
+   (`firebase/database.rules.json`). Deploying only the Firestore rules is not enough: tournaments, quick match,
+   rooms and challenges also need the Realtime Database rules.
    (`firebase.json` and `.firebaserc` are already in the repo root.) Without deploying, every online feature
    answers "permission denied". Indexes take a minute or two to build; the tournament lists show a
    "requires an index" error until they finish.
@@ -81,7 +84,7 @@ can be enforced:
 
 ## 5. Notes
 
-* Accounts from any earlier backend or Firebase project are **not migrated**; players register again. Offline stats on the device become the
+* Old Supabase accounts/data are **not migrated**; players register again. Offline stats on the device become the
   starting profile when the first account is created.
 * Only Android is configured (`flutterfire configure` adds iOS/web).
 * Please run `flutter pub get && flutter analyze && flutter test` once: this code was written without a Flutter SDK

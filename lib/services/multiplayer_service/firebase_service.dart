@@ -3,7 +3,6 @@ import 'dart:math';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:firebase_core/firebase_core.dart';
-import 'package:firebase_database/firebase_database.dart';
 import 'package:flutter/foundation.dart';
 import 'package:google_sign_in/google_sign_in.dart';
 import '../../core/constants/constants.dart';
@@ -149,60 +148,24 @@ class FirebaseService {
 
   Future<Map<String, dynamic>>? _ensuring;
 
-  /// Why the last attempt to create/load the profile failed (null when it worked). Shown in the UI.
-  String? profileError;
-
-  /// Last error of an action the user ran (e.g. creating a tournament); printed by [diagnose].
-  String? lastActionError;
-
-  static const String _rulesMsg =
-      'Firestore refused to read/create your profile. The Firestore rules are not published yet: open Firebase console -> '
-      'Firestore Database -> Rules, paste firebase/firestore.rules and press Publish (or run the "Deploy Firebase rules" '
-      'GitHub workflow). Your login is fine; the profile is created automatically right after.';
-
   /// Returns the signed-in user's profile, creating it (and reserving the unique username) on first use.
   /// [baseline] carries stats earned offline before the first sign-in; it is only used when the profile is created.
   Future<Map<String, dynamic>> ensureProfile({PlayerStats? baseline}) {
-    return _ensuring ??= _ensureTracked(baseline).whenComplete(() => _ensuring = null);
-  }
-
-  Future<Map<String, dynamic>> _ensureTracked(PlayerStats? b) async {
-    try {
-      final p = await _ensureProfile(b);
-      profileError = null;
-      return p;
-    } catch (e) {
-      profileError = friendly(e);
-      rethrow;
-    }
+    return _ensuring ??= _ensureProfile(baseline).whenComplete(() => _ensuring = null);
   }
 
   Future<Map<String, dynamic>> _ensureProfile(PlayerStats? b) async {
     final u = user;
     if (u == null) throw 'Not signed in';
     final ref = _users.doc(u.uid);
-    DocumentSnapshot<Map<String, dynamic>> snap;
-    try {
-      snap = await ref.get();
-    } on FirebaseException catch (e) {
-      // Reading your own profile is always allowed by the rules, so a denial here means they are not deployed.
-      if (e.code == 'permission-denied') throw _rulesMsg;
-      rethrow;
-    }
+    final snap = await ref.get();
     if (snap.exists) return snap.data()!;
     final base = preferredName ?? u.displayName ?? (u.isAnonymous ? 'Guest' : (u.email?.split('@').first ?? 'Player'));
     final photo = u.photoURL;
-    String? lastErr;
     for (var i = 0; i < 6; i++) {
       final name = i == 0 ? cleanName(base) : '${cleanName(base, maxLen: 15)}${_digits(4)}';
       final lower = name.toLowerCase();
       final bb = i < 3 ? b : null; // if the offline baseline is rejected by the rules, fall back to a fresh profile
-      try {
-        if ((await db.collection('usernames').doc(lower).get()).exists) continue; // already taken, try another name
-      } on FirebaseException catch (e) {
-        if (e.code == 'permission-denied') throw _rulesMsg;
-        rethrow;
-      }
       final batch = db.batch();
       batch.set(ref, {
         'username': name,
@@ -219,59 +182,14 @@ class FirebaseService {
       });
       batch.set(db.collection('usernames').doc(lower), {'uid': u.uid});
       try {
-        await batch.commit().timeout(const Duration(seconds: 20), onTimeout: () => throw 'No connection to Firestore. Check your internet and try again.');
+        await batch.commit();
         preferredName = null;
         return (await ref.get()).data() ?? {'username': name, 'usernameLower': lower};
       } on FirebaseException catch (e) {
-        lastErr = '${e.code}: ${e.message}';
         if (e.code != 'permission-denied') rethrow; // permission-denied == username already taken
       }
     }
-    throw 'Could not create your profile (${lastErr ?? 'unknown'}). The deployed firestore.rules may be older than the app: publish firebase/firestore.rules again.';
-  }
-
-  /// Step-by-step check that tells exactly where Firestore access breaks (shown by the "Diagnose" button).
-  Future<String> diagnose() async {
-    final u = user;
-    if (u == null) return 'Not signed in.';
-    final out = StringBuffer('Project: ${Firebase.app().options.projectId}\nUser: ${u.uid}${u.isAnonymous ? ' (guest)' : ''}\n');
-    String code(Object e) => e is FirebaseException ? '${e.code} (${e.message})' : '$e';
-    Future<void> step(String label, Future<void> Function() f) async {
-      try {
-        await f().timeout(const Duration(seconds: 15));
-        out.writeln('OK    $label');
-      } catch (e) {
-        out.writeln('FAIL  $label -> ${code(e)}');
-      }
-    }
-    try { await u.getIdToken(true); out.writeln('OK    auth token'); } catch (e) { out.writeln('FAIL  auth token -> ${code(e)}'); }
-    await step('read users/${u.uid}', () => _users.doc(u.uid).get());
-    await step('read usernames/zzzz', () => db.collection('usernames').doc('zzzz').get());
-    final diag = _users.doc(u.uid).collection('private').doc('diag');
-    await step('write users/uid/private/diag (simple rule)', () => diag.set({
-          'applied': <String>[], 'solved': <String>[], 'ach': <String>[], 'settings': <String, dynamic>{},
-          'settingsTs': 0, 'history': <dynamic>[], 'updatedAt': FieldValue.serverTimestamp(),
-        }));
-    await step('delete users/uid/private/diag', () => diag.delete());
-    await step('profile exists with a valid username', () async {
-      final d = (await _users.doc(u.uid).get()).data();
-      if (d == null) throw 'users/${u.uid} does not exist';
-      if (!validName('${d['username']}')) throw 'invalid username ${d['username']}';
-    });
-    await step('firestore: public tournaments list (needs index)', () => db.collection('tournaments').where('visibility', isEqualTo: 'public').orderBy('createdAt', descending: true).limit(1).get());
-    await step('firestore: my hosted tournaments (needs index)', () => db.collection('tournaments').where('hostId', isEqualTo: u.uid).orderBy('createdAt', descending: true).limit(1).get());
-    await step('realtime db: read tournamentHosts', () => FirebaseDatabase.instance.ref('tournamentHosts/ZZZZZZ').get());
-    await step('realtime db: online query (needs .indexOn online)', () => FirebaseDatabase.instance.ref('status').orderByChild('online').equalTo(true).limitToFirst(1).get());
-    await step('realtime db: WRITE tournamentHosts (claims one unused code)', () async {
-      final code = 'DG${(DateTime.now().millisecondsSinceEpoch % 10000).toString().padLeft(4, '0')}';
-      final r = await FirebaseDatabase.instance.ref('tournamentHosts/$code').runTransaction((cur) => cur != null ? Transaction.abort() : Transaction.success(u.uid));
-      if (!r.committed) throw 'transaction not committed';
-    });
-    out.writeln('\nLast tournament/action error: ${lastActionError ?? 'none'}');
-    out.writeln('Last profile error: ${profileError ?? 'none'}');
-    out.writeln('\nread FAIL permission-denied = rules not published to THIS project/database, or App Check enforcement is ON for Firestore.');
-    out.writeln('read OK but profile fails = rule/data mismatch: send me this report.');
-    return out.toString();
+    throw 'Could not create your profile. Is firestore.rules deployed? (see FIREBASE_SETUP.md)';
   }
 
   Future<Map<String, dynamic>?> myProfile() async {

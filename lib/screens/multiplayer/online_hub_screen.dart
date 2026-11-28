@@ -37,10 +37,10 @@ class _OnlineHubScreenState extends State<OnlineHubScreen> {
     try { email.text = context.read<AppState>().storage.lastEmail; } catch (_) {}
     if (sb.available) {
       _authSub = sb.authChanges.listen((u) {
-        if (mounted) { setState(() => error = null); if (u != null) { _checkProfile(); _refresh(); } }
+        if (mounted) { setState(() => error = null); if (u != null) _refresh(); }
       });
     }
-    if (sb.available && sb.signedIn) { _checkProfile(); _refresh(); }
+    if (sb.available && sb.signedIn) _refresh();
     _t = Timer.periodic(const Duration(seconds: 20), (_) { if (mounted && sb.signedIn) _refresh(); });
   }
 
@@ -49,13 +49,6 @@ class _OnlineHubScreenState extends State<OnlineHubScreen> {
     _t?.cancel();
     _authSub?.cancel();
     super.dispose();
-  }
-
-  /// Makes sure the Firestore profile (users/{uid} + usernames/{name}) exists; failures show up in a banner with Retry.
-  Future<void> _checkProfile() async {
-    if (!sb.signedIn) return;
-    try { await sb.ensureProfile(); } catch (_) {}
-    if (mounted) setState(() {});
   }
 
   Future<void> _refresh() async {
@@ -141,7 +134,6 @@ class _OnlineHubScreenState extends State<OnlineHubScreen> {
             } else {
               await sb.signIn(email.text.trim(), pass.text);
             }
-            await sb.ensureProfile(); // creates the profile if missing; shows the real reason if it cannot
             try { context.read<AppState>().storage.setLastEmail(email.text.trim()); } catch (_) {}
             await _refresh();
           }),
@@ -156,40 +148,12 @@ class _OnlineHubScreenState extends State<OnlineHubScreen> {
         const Divider(),
         OutlinedButton.icon(icon: const Icon(Icons.g_mobiledata, size: 28), label: const Text('Continue with Google'), onPressed: busy ? null : () => _run(() async { await sb.signInGoogle(); })),
         const SizedBox(height: 8),
-        OutlinedButton(onPressed: busy ? null : () => _run(() async { await sb.signInGuest(); await sb.ensureProfile(); await _refresh(); }), child: const Text('Continue as guest')),
+        OutlinedButton(onPressed: busy ? null : () => _run(() async { await sb.signInGuest(); await _refresh(); }), child: const Text('Continue as guest')),
       ]);
 
   Widget _lobby() => RefreshIndicator(
         onRefresh: _refresh,
         child: ListView(padding: const EdgeInsets.all(16), children: [
-          if (sb.profileError != null)
-            Card(
-              color: const Color(0xFFFEF2F2),
-              child: Padding(padding: const EdgeInsets.all(12), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                const Text('Your profile could not be created', style: TextStyle(fontWeight: FontWeight.w800, color: C.error)),
-                const SizedBox(height: 4),
-                Text(sb.profileError!, style: const TextStyle(fontSize: 13)),
-                const SizedBox(height: 8),
-                Wrap(spacing: 8, children: [
-                  FilledButton(onPressed: busy ? null : () => _run(() async { await sb.ensureProfile(); await _refresh(); }), child: const Text('Retry')),
-                  OutlinedButton(
-                    onPressed: () async {
-                      final r = await sb.diagnose();
-                      if (!mounted) return;
-                      showDialog<void>(context: context, builder: (c) => AlertDialog(
-                        title: const Text('Diagnostics'),
-                        content: SingleChildScrollView(child: SelectableText(r, style: const TextStyle(fontSize: 12, fontFamily: 'monospace'))),
-                        actions: [
-                          TextButton(onPressed: () { Clipboard.setData(ClipboardData(text: r)); Navigator.pop(c); }, child: const Text('Copy')),
-                          TextButton(onPressed: () => Navigator.pop(c), child: const Text('Close')),
-                        ],
-                      ));
-                    },
-                    child: const Text('Diagnose'),
-                  ),
-                ]),
-              ])),
-            ),
           if (error != null) Padding(padding: const EdgeInsets.only(bottom: 8), child: Text(error!, style: const TextStyle(color: C.error))),
           const Text('Time control', style: TextStyle(fontWeight: FontWeight.w700)),
           const SizedBox(height: 6),

@@ -127,10 +127,9 @@ class AppState extends ChangeNotifier {
           return;
         }
       } catch (_) {}
-      if (fb.profileError != null && fb.profileError!.contains('rules')) break; // retrying cannot help until rules are published
       await Future.delayed(const Duration(milliseconds: 800));
     }
-    syncStatus = fb.profileError ?? 'Cloud sync pending. It will retry when you are online.';
+    syncStatus = 'Cloud sync pending. It will retry when you are online.';
     notifyListeners();
   }
 
@@ -225,7 +224,7 @@ class AppState extends ChangeNotifier {
   /// Adopts the server's authoritative copy, then re-applies events that are still waiting to be sent.
   void _applyServer(Map<String, dynamic> r) {
     final rs = PlayerStats.fromJson(Map<String, dynamic>.from(r['stats'] ?? {}));
-    rs.username = stats.username; // the name comes from the Firestore profile
+    rs.username = stats.username; // the name comes from the profiles table
     rs.achievements = {...rs.achievements, ...stats.achievements};
     rs.solved = {...rs.solved, ...stats.solved};
     for (final e in _pendingGames) {

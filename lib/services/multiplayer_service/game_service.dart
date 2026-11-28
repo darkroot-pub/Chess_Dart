@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:math';
+import 'package:firebase_core/firebase_core.dart' show FirebaseException;
 import 'package:firebase_auth/firebase_auth.dart' show FirebaseAuth;
 import 'package:firebase_database/firebase_database.dart';
 import 'realtime_service.dart';
@@ -186,11 +187,8 @@ class GameService {
     for (var i = 0; i < 8; i++) {
       final code = List.generate(6, (_) => _alphabet[_rng.nextInt(_alphabet.length)]).join();
       final ref = db.ref('rooms/$code');
-      final res = await ref.runTransaction((cur) {
-        if (cur != null) return Transaction.abort();
-        return Transaction.success({'gid': id, 'uid': uid, 'ts': DateTime.now().millisecondsSinceEpoch});
-      });
-      if (res.committed) {
+      final ok = await _claim(ref, {'gid': id, 'uid': uid, 'ts': DateTime.now().millisecondsSinceEpoch});
+      if (ok) {
         unawaited(ref.onDisconnect().remove());
         return (id, code);
       }
@@ -247,11 +245,26 @@ class GameService {
 
   /// Reserves a tournament id in the Realtime Database so that only its host may create games for it.
   Future<bool> claimTournamentId(String tid) async {
-    final res = await db.ref('tournamentHosts/$tid').runTransaction((cur) {
-      if (cur != null) return Transaction.abort();
-      return Transaction.success(uid);
-    });
-    return res.committed;
+    return _claim(db.ref('tournamentHosts/$tid'), uid);
+  }
+
+  /// Writes [value] to a node that must not exist yet. Returns false when somebody else already owns it.
+  /// A plain `set` is used instead of `runTransaction` because a transaction can report "not committed" for a
+  /// permission error, which looks exactly like "already taken". Here a denial is told apart by reading the node:
+  /// readable and present = taken (false); anything else = the rules refused the write, so the error is rethrown
+  /// (usually: database.rules.json has not been deployed).
+  Future<bool> _claim(DatabaseReference ref, Object value) async {
+    try {
+      await ref.set(value);
+      return true;
+    } on FirebaseException catch (e) {
+      if (e.code != 'permission-denied' && e.code != 'permission_denied') rethrow;
+      try {
+        final snap = await ref.get();
+        if (snap.exists) return false;
+      } catch (_) {}
+      rethrow;
+    }
   }
 
   // ------------------------------------------------------------------ actions

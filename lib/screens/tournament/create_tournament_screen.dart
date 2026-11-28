@@ -1,5 +1,4 @@
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import '../../core/constants/constants.dart';
 import '../../core/theme/app_theme.dart';
 import '../../services/multiplayer_service/firebase_service.dart';
@@ -60,7 +59,6 @@ class _CreateTournamentScreenState extends State<CreateTournamentScreen> {
       );
       if (mounted) Navigator.of(context).pop(id);
     } catch (e) {
-      FirebaseService.instance.lastActionError = '$e';
       if (mounted) setState(() { busy = false; error = FirebaseService.friendly(e); });
     }
   }
@@ -108,22 +106,6 @@ class _CreateTournamentScreenState extends State<CreateTournamentScreen> {
               onChanged: (v) => setState(() => isPublic = v),
             ),
             if (error != null) Padding(padding: const EdgeInsets.only(top: 6), child: Text(error!, style: const TextStyle(color: C.error))),
-            if (error != null)
-              Align(alignment: Alignment.centerLeft, child: TextButton(
-                onPressed: () async {
-                  final r = await FirebaseService.instance.diagnose();
-                  if (!mounted) return;
-                  showDialog<void>(context: context, builder: (c) => AlertDialog(
-                    title: const Text('Diagnostics'),
-                    content: SingleChildScrollView(child: SelectableText(r, style: const TextStyle(fontSize: 12, fontFamily: 'monospace'))),
-                    actions: [
-                      TextButton(onPressed: () { Clipboard.setData(ClipboardData(text: r)); Navigator.pop(c); }, child: const Text('Copy')),
-                      TextButton(onPressed: () => Navigator.pop(c), child: const Text('Close')),
-                    ],
-                  ));
-                },
-                child: const Text('Diagnose'),
-              )),
             const SizedBox(height: 12),
             ElevatedButton.icon(
               onPressed: busy ? null : _create,

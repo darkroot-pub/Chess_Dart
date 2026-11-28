@@ -172,14 +172,10 @@ class TournamentService {
     required DateTime startsAt,
     required bool isPublic,
   }) async {
-    // The rules require a real profile (hostName must equal your username). Make sure it exists BEFORE a code is
-    // claimed, otherwise every failed attempt would leave an unused code behind in the Realtime Database.
-    Map<String, dynamic>? prof = await fb.myProfile();
-    prof ??= await fb.ensureProfile(); // creates it; throws a readable reason if the rules are not published
-    final host = '${prof['username']}';
+    final prof = await fb.myProfile();
+    final host = '${prof?['username'] ?? 'Host'}';
     final rnd = Random.secure();
     var lastDenied = false;
-    String lastMsg = '';
     for (var i = 0; i < 8; i++) {
       final code = List.generate(6, (_) => _alphabet[rnd.nextInt(_alphabet.length)]).join();
       bool claimed;
@@ -214,11 +210,10 @@ class TournamentService {
       } on FirebaseException catch (e) {
         if (e.code != 'permission-denied') rethrow;
         lastDenied = true;
-        lastMsg = '${e.message}';
       }
     }
     if (lastDenied) {
-      throw 'Firestore refused the tournament (permission denied: $lastMsg). Signed in as "$host". The Firestore rules published in the console differ from firebase/firestore.rules (or the profile is missing): publish that file again, then tap Diagnose.';
+      throw 'Firestore refused the tournament (permission denied). Deploy the latest firebase/firestore.rules and make sure you are signed in with a profile (not a fresh guest without a username).';
     }
     throw 'Could not get a free tournament code. Try again.';
   }
