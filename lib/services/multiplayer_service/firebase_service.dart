@@ -188,6 +188,7 @@ class FirebaseService {
     if (snap.exists) return snap.data()!;
     final base = preferredName ?? u.displayName ?? (u.isAnonymous ? 'Guest' : (u.email?.split('@').first ?? 'Player'));
     final photo = u.photoURL;
+    String? lastErr;
     for (var i = 0; i < 6; i++) {
       final name = i == 0 ? cleanName(base) : '${cleanName(base, maxLen: 15)}${_digits(4)}';
       final lower = name.toLowerCase();
@@ -214,14 +215,15 @@ class FirebaseService {
       });
       batch.set(db.collection('usernames').doc(lower), {'uid': u.uid});
       try {
-        await batch.commit();
+        await batch.commit().timeout(const Duration(seconds: 20), onTimeout: () => throw 'No connection to Firestore. Check your internet and try again.');
         preferredName = null;
         return (await ref.get()).data() ?? {'username': name, 'usernameLower': lower};
       } on FirebaseException catch (e) {
+        lastErr = '${e.code}: ${e.message}';
         if (e.code != 'permission-denied') rethrow; // permission-denied == username already taken
       }
     }
-    throw 'Could not create your profile. Is firestore.rules deployed? (see FIREBASE_SETUP.md)';
+    throw 'Could not create your profile (${lastErr ?? 'unknown'}). The deployed firestore.rules may be older than the app: publish firebase/firestore.rules again.';
   }
 
   Future<Map<String, dynamic>?> myProfile() async {

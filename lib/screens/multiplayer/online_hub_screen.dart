@@ -37,10 +37,10 @@ class _OnlineHubScreenState extends State<OnlineHubScreen> {
     try { email.text = context.read<AppState>().storage.lastEmail; } catch (_) {}
     if (sb.available) {
       _authSub = sb.authChanges.listen((u) {
-        if (mounted) { setState(() => error = null); if (u != null) _refresh(); }
+        if (mounted) { setState(() => error = null); if (u != null) { _checkProfile(); _refresh(); } }
       });
     }
-    if (sb.available && sb.signedIn) _refresh();
+    if (sb.available && sb.signedIn) { _checkProfile(); _refresh(); }
     _t = Timer.periodic(const Duration(seconds: 20), (_) { if (mounted && sb.signedIn) _refresh(); });
   }
 
@@ -49,6 +49,13 @@ class _OnlineHubScreenState extends State<OnlineHubScreen> {
     _t?.cancel();
     _authSub?.cancel();
     super.dispose();
+  }
+
+  /// Makes sure the Firestore profile (users/{uid} + usernames/{name}) exists; failures show up in a banner with Retry.
+  Future<void> _checkProfile() async {
+    if (!sb.signedIn) return;
+    try { await sb.ensureProfile(); } catch (_) {}
+    if (mounted) setState(() {});
   }
 
   Future<void> _refresh() async {
@@ -155,6 +162,17 @@ class _OnlineHubScreenState extends State<OnlineHubScreen> {
   Widget _lobby() => RefreshIndicator(
         onRefresh: _refresh,
         child: ListView(padding: const EdgeInsets.all(16), children: [
+          if (sb.profileError != null)
+            Card(
+              color: const Color(0xFFFEF2F2),
+              child: Padding(padding: const EdgeInsets.all(12), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                const Text('Your profile could not be created', style: TextStyle(fontWeight: FontWeight.w800, color: C.error)),
+                const SizedBox(height: 4),
+                Text(sb.profileError!, style: const TextStyle(fontSize: 13)),
+                const SizedBox(height: 8),
+                FilledButton(onPressed: busy ? null : () => _run(() async { await sb.ensureProfile(); await _refresh(); }), child: const Text('Retry')),
+              ])),
+            ),
           if (error != null) Padding(padding: const EdgeInsets.only(bottom: 8), child: Text(error!, style: const TextStyle(color: C.error))),
           const Text('Time control', style: TextStyle(fontWeight: FontWeight.w700)),
           const SizedBox(height: 6),
