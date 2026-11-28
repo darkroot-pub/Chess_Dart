@@ -1,6 +1,7 @@
 import 'dart:math';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_core/firebase_core.dart' show FirebaseException;
+import '../backend_service/backend_service.dart';
 import '../multiplayer_service/firebase_service.dart';
 import '../multiplayer_service/game_service.dart';
 import 'tournament_logic.dart';
@@ -292,6 +293,14 @@ class TournamentService {
   Future<void> start(Tournament t, List<TPlayer> players) async {
     if (players.length < 2) throw 'You need at least 2 players to start.';
     final rounds = totalRounds(t.format, players.length, t.rounds);
+    if (BackendService.instance.configured) {
+      await BackendService.instance.pair(
+        t.id, 1, t.format.key, t.minutes, t.incSec,
+        [for (final p in players) {'id': p.id, 'name': p.name, 'rating': p.rating}],
+        const [], rounds,
+      );
+      return;
+    }
     final pairs = pairingsFor(t.format, players.map((p) => p.ref).toList(), [], 1);
     if (pairs == null || pairs.isEmpty) throw 'Could not create pairings.';
     await _writeRound(t, pairs, players);
@@ -308,6 +317,17 @@ class TournamentService {
           : 'Every game of round $cur needs a result first.';
     }
     if (cur >= t.rounds) return finish(t, players, all);
+    if (BackendService.instance.configured) {
+      await BackendService.instance.pair(
+        t.id, cur + 1, t.format.key, t.minutes, t.incSec,
+        [for (final p in players) {'id': p.id, 'name': p.name, 'rating': p.rating}],
+        [for (final g in recs) {
+          'round': g.round, 'board': g.board, 'white': g.white, 'black': g.black, 'result': g.result,
+        }],
+        t.rounds,
+      );
+      return;
+    }
     final next = pairingsFor(t.format, players.map((p) => p.ref).toList(), recs, cur + 1);
     if (next == null || next.isEmpty) throw 'Could not create pairings for round ${cur + 1}.';
     await _writeRound(t, next, players);
@@ -315,6 +335,10 @@ class TournamentService {
   }
 
   Future<void> finish(Tournament t, List<TPlayer> players, List<TPairing> all) async {
+    if (BackendService.instance.configured) {
+      await BackendService.instance.finishTournament(t.id);
+      return;
+    }
     final st = computeStandings(players.map((p) => p.ref).toList(), _recs(all));
     final top = st.isEmpty ? null : st.first;
     await _col.doc(t.id).update({

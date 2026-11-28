@@ -7,6 +7,7 @@ import '../../core/theme/app_theme.dart';
 import '../../models/models.dart';
 import '../../providers/app_state.dart';
 import '../../services/audio_service.dart';
+import '../../services/backend_service/backend_service.dart';
 import '../../services/chess_service/chess_game.dart';
 import '../../services/multiplayer_service/challenge_service.dart';
 import '../../services/multiplayer_service/firebase_service.dart';
@@ -231,6 +232,14 @@ class _OnlineGameScreenState extends State<OnlineGameScreen> {
     final reasonTxt = GameService.reasonText(g.reason);
     final opp = g.white == uid ? bp : wp;
     final rated = g.tid == null && !_disputed;
+    // The backend is the authority for results and ratings. It adds this game id
+    // to each player's `applied` list, so the local queued event is skipped by
+    // syncProgress and cannot double-count.
+    if (BackendService.instance.configured) {
+      BackendService.instance.finishGame(
+        g.id, rated: rated, tournamentId: g.tid,
+      ).catchError((_) => <String, dynamic>{});
+    }
     final before = app.stats.rating;
     _rec = app.recordGame(
       id: g.id,

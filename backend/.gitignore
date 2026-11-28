@@ -1,0 +1,9 @@
+# Never commit hosting secrets or engine binaries.
+.env
+*.json.enc
+service-account*.json
+stockfish
+stockfish-*
+*.so
+__pycache__/
+*.pyc

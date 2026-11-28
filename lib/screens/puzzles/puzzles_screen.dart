@@ -7,6 +7,7 @@ import '../../core/theme/app_theme.dart';
 import '../../models/puzzles.dart';
 import '../../providers/app_state.dart';
 import '../../services/audio_service.dart';
+import '../../services/backend_service/backend_service.dart';
 import '../../services/chess_service/chess_game.dart';
 import '../../services/stockfish_service/engine_service.dart';
 import '../../widgets/cards/common.dart';
@@ -22,11 +23,32 @@ class PuzzlesScreen extends StatefulWidget {
 
 class _PuzzlesScreenState extends State<PuzzlesScreen> {
   String filter = 'All';
+  late Puzzle _daily;
+
+  @override
+  void initState() {
+    super.initState();
+    _daily = dailyPuzzle();
+    if (BackendService.instance.configured) {
+      BackendService.instance.dailyPuzzle().then((d) {
+        if (!mounted) return;
+        final m = d;
+        final p = Puzzle(
+          '${m['id']}', '${m['title']}', '${m['category']}', '${m['difficulty']}',
+          (m['points'] as num?)?.toInt() ?? 10, '${m['fen']}',
+          List<String>.from(m['solution'] as List? ?? const []), '${m['explanation']}',
+          mate: m['mate'] != false,
+        );
+        if (p.valid) setState(() => _daily = p);
+      }).catchError((_) {});
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final app = context.watch<AppState>();
     final list = kPuzzles.where((p) => filter == 'All' || p.difficulty == filter).toList();
-    final daily = dailyPuzzle();
+    final daily = _daily;
     void open(Puzzle p) => Navigator.of(context).push(MaterialPageRoute(builder: (_) => PuzzleScreen(puzzle: p)));
     return Scaffold(
       appBar: AppBar(title: const Text('Puzzles'), automaticallyImplyLeading: widget.showBack, actions: [

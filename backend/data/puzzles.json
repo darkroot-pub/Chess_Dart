@@ -1,0 +1,57 @@
+[
+  {
+    "id": "m1a",
+    "title": "Back-rank mate",
+    "category": "Mate in 1",
+    "difficulty": "Easy",
+    "points": 10,
+    "fen": "6k1/5ppp/8/8/8/8/5PPP/R5K1 w - - 0 1",
+    "solution": ["a1a8"],
+    "explanation": "The black king is boxed in by its own pawns. Ra8 checks along the back rank and nothing can block or capture it.",
+    "mate": true
+  },
+  {
+    "id": "m1b",
+    "title": "Scholar's mate",
+    "category": "Mate in 1",
+    "difficulty": "Easy",
+    "points": 10,
+    "fen": "r1bqkb1r/pppp1ppp/2n2n2/4p2Q/2B1P3/8/PPPP1PPP/RNB1K1NR w KQkq - 4 4",
+    "solution": ["h5f7"],
+    "explanation": "Qxf7 is protected by the bishop on c4, so the king cannot take, and every escape square is covered or blocked.",
+    "mate": true
+  },
+  {
+    "id": "m1c",
+    "title": "Smothered mate",
+    "category": "Mate in 1",
+    "difficulty": "Easy",
+    "points": 10,
+    "fen": "6rk/6pp/8/6N1/8/8/8/6K1 w - - 0 1",
+    "solution": ["g5f7"],
+    "explanation": "Nf7 checks the king on h8. The king is smothered by its own rook and pawns, and knights cannot be blocked.",
+    "mate": true
+  },
+  {
+    "id": "m2a",
+    "title": "Rook ladder",
+    "category": "Mate in 2",
+    "difficulty": "Medium",
+    "points": 20,
+    "fen": "7k/8/8/8/8/8/R7/1R4K1 w - - 0 1",
+    "solution": ["b1b7", "h8g8", "a2a8"],
+    "explanation": "1.Rb7 takes the 7th rank so the king must go to g8. 2.Ra8# finishes on the back rank.",
+    "mate": true
+  },
+  {
+    "id": "b1",
+    "title": "Knight fork",
+    "category": "Find the best move",
+    "difficulty": "Medium",
+    "points": 15,
+    "fen": "4k3/5q2/8/8/4N3/8/8/4K3 w - - 0 1",
+    "solution": ["e4d6"],
+    "explanation": "Nd6+ forks the king and the queen. Black must save the king, then Nxf7 wins the queen.",
+    "mate": false
+  }
+]

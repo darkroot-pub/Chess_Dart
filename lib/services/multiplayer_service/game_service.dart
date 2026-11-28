@@ -2,7 +2,9 @@ import 'dart:async';
 import 'dart:math';
 import 'package:firebase_core/firebase_core.dart' show FirebaseException;
 import 'package:firebase_auth/firebase_auth.dart' show FirebaseAuth;
+import 'package:cloud_firestore/cloud_firestore.dart' show FirebaseFirestore;
 import 'package:firebase_database/firebase_database.dart';
+import '../backend_service/backend_service.dart';
 import 'realtime_service.dart';
 
 /// Snapshot of a live game stored at `games/{id}` in the Realtime Database.
@@ -124,9 +126,28 @@ class GameService {
   }
 
   // ------------------------------------------------------------------ quick match
+  Future<int> _myRating() async {
+    try {
+      final d = await FirebaseFirestore.instance.collection('users').doc(uid).get();
+      final r = d.data()?['rating'];
+      return r is num ? r.toInt() : 1200;
+    } catch (_) {
+      return 1200;
+    }
+  }
+
   /// Joins a compatible waiting game, or opens one and waits. Returns the game id either way.
   Future<String> quickMatch(int minutes, int incSec) async {
     final tc = tcKey(minutes, incSec);
+    if (BackendService.instance.configured) {
+      final id = await _createWaiting(minutes, incSec);
+      final r = await BackendService.instance.matchJoin(await _myRating(), tc);
+      if (r['matched'] == true && r['gameId'] is String) {
+        try { await _g(id).update({'status': 'cancelled'}); } catch (_) {}
+        return r['gameId'] as String;
+      }
+      return id;
+    }
     final joined = await _findAndJoin(tc, onlyLowerUid: false);
     if (joined != null) return joined;
     final id = await _createWaiting(minutes, incSec);
@@ -158,6 +179,15 @@ class GameService {
   /// else's game (our own waiting game is then cancelled).
   Future<String?> waitingTick(OnlineGame mine) async {
     final tc = tcKey(mine.minutes, mine.incMs ~/ 1000);
+    if (BackendService.instance.configured) {
+      final r = await BackendService.instance.matchJoin(await _myRating(), tc);
+      if (r['matched'] == true && r['gameId'] is String) {
+        final gid = r['gameId'] as String;
+        try { await _g(mine.id).update({'status': 'cancelled'}); } catch (_) {}
+        return gid;
+      }
+      return null;
+    }
     try {
       await db.ref('queue/$tc/${mine.id}/ts').set(ServerValue.timestamp);
     } catch (_) {}
@@ -175,7 +205,12 @@ class GameService {
   }
 
   Future<void> leaveQueue(OnlineGame g) async {
-    try { await db.ref('queue/${tcKey(g.minutes, g.incMs ~/ 1000)}/${g.id}').remove(); } catch (_) {}
+    final tc = tcKey(g.minutes, g.incMs ~/ 1000);
+    if (BackendService.instance.configured) {
+      try { await BackendService.instance.matchLeave(tc); } catch (_) {}
+      return;
+    }
+    try { await db.ref('queue/$tc/${g.id}').remove(); } catch (_) {}
   }
 
   // ------------------------------------------------------------------ private rooms
@@ -273,6 +308,11 @@ class GameService {
   /// Plays [uci]. When the move ends the game pass [finishReason] (checkmate / stalemate / insufficient /
   /// repetition / fifty) and the matching [result].
   Future<void> makeMove(OnlineGame g, String uci, {String? finishReason, String? result}) async {
+    if (BackendService.instance.configured) {
+      // The server replays every move, checks the clock from its own wall clock and writes the result.
+      await BackendService.instance.move(g.id, uci, finishReason: finishReason, result: result);
+      return;
+    }
     final c = _myColor(g);
     final now = RealtimeService.instance.serverNow;
     final mine = c == 0 ? g.wMs : g.bMs;
@@ -289,21 +329,31 @@ class GameService {
     });
   }
 
-  Future<void> resign(OnlineGame g) => _g(g.id).update({
+  Future<void> _action(String gameId, String kind, Future<void> Function() local, {String reason = ''}) async {
+    if (BackendService.instance.configured) {
+      await BackendService.instance.action(gameId, kind, reason: reason);
+      return;
+    }
+    await local();
+  }
+
+  Future<void> resign(OnlineGame g) => _action(g.id, 'resign', () => _g(g.id).update({
         'status': 'finished', 'reason': 'resignation', 'result': _myColor(g) == 0 ? '0-1' : '1-0', 'drawOfferBy': null,
-      });
+      }));
 
-  Future<void> offerDraw(OnlineGame g) => _g(g.id).update({'drawOfferBy': uid});
-  Future<void> declineDraw(OnlineGame g) => _g(g.id).update({'drawOfferBy': null});
-  Future<void> acceptDraw(OnlineGame g) =>
-      _g(g.id).update({'status': 'finished', 'reason': 'agreement', 'result': '1/2-1/2', 'drawOfferBy': null});
+  Future<void> offerDraw(OnlineGame g) =>
+      _action(g.id, 'drawOffer', () => _g(g.id).update({'drawOfferBy': uid}));
+  Future<void> declineDraw(OnlineGame g) =>
+      _action(g.id, 'drawDecline', () => _g(g.id).update({'drawOfferBy': null}));
+  Future<void> acceptDraw(OnlineGame g) => _action(g.id, 'drawAccept', () =>
+      _g(g.id).update({'status': 'finished', 'reason': 'agreement', 'result': '1/2-1/2', 'drawOfferBy': null}));
 
-  /// The player to move ran out of time (the server rules re-check the clock before accepting this).
-  Future<void> claimTimeout(OnlineGame g) =>
-      _g(g.id).update({'status': 'finished', 'reason': 'timeout', 'result': g.turn == 'w' ? '0-1' : '1-0'});
+  /// The backend re-checks the clock from its own wall clock before accepting a timeout.
+  Future<void> claimTimeout(OnlineGame g) => _action(g.id, 'timeout', () =>
+      _g(g.id).update({'status': 'finished', 'reason': 'timeout', 'result': g.turn == 'w' ? '0-1' : '1-0'}));
 
   /// Before both players have moved a game can simply be aborted (no result, no rating).
-  Future<void> abort(OnlineGame g) => _g(g.id).update({'status': 'aborted'});
+  Future<void> abort(OnlineGame g) => _action(g.id, 'abort', () => _g(g.id).update({'status': 'aborted'}));
 
   Future<void> cancelWaiting(OnlineGame g, {String? roomCode}) async {
     try { await _g(g.id).update({'status': 'cancelled'}); } catch (_) {}
@@ -312,8 +362,8 @@ class GameService {
   }
 
   /// Marks the game as disputed (e.g. the opponent played an illegal move). Disputed games are not rated.
-  Future<void> flag(String id, String reason) =>
-      _g(id).child('flag').set({'by': uid, 'reason': reason.length > 200 ? reason.substring(0, 200) : reason});
+  Future<void> flag(String id, String reason) => _action(id, 'flag', () =>
+      _g(id).child('flag').set({'by': uid, 'reason': reason.length > 200 ? reason.substring(0, 200) : reason}), reason: reason);
 
   static String reasonText(String? r) {
     switch (r) {

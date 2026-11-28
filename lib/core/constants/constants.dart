@@ -6,6 +6,13 @@ class FirebaseConfig {
   static const googleWebClientId = String.fromEnvironment('GOOGLE_WEB_CLIENT_ID');
 }
 
+/// Python backend on Wispbyte. Set with `--dart-define=BACKEND_URL=...` at build time.
+class BackendConfig {
+  static const baseUrl = String.fromEnvironment('BACKEND_URL');
+  static const appKey = String.fromEnvironment('BACKEND_APP_KEY');
+  static bool get configured => baseUrl.isNotEmpty;
+}
+
 const List<String> kPieceSets = [
   'lowpoly3d', 'cburnett', 'merida', 'alpha', 'staunty', 'cardinal', 'governor', 'california', 'caliente', 'anarcandy',
   'celtic', 'chess7', 'chessnut', 'companion', 'cooke', 'dubrovny', 'fantasy', 'firi', 'fresca', 'gioco',
