@@ -172,8 +172,11 @@ class TournamentService {
     required DateTime startsAt,
     required bool isPublic,
   }) async {
-    final prof = await fb.myProfile();
-    final host = '${prof?['username'] ?? 'Host'}';
+    // The rules require a real profile (hostName must equal your username). Make sure it exists BEFORE a code is
+    // claimed, otherwise every failed attempt would leave an unused code behind in the Realtime Database.
+    Map<String, dynamic>? prof = await fb.myProfile();
+    prof ??= await fb.ensureProfile(); // creates it; throws a readable reason if the rules are not published
+    final host = '${prof['username']}';
     final rnd = Random.secure();
     var lastDenied = false;
     for (var i = 0; i < 8; i++) {

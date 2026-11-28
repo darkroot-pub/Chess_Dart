@@ -148,17 +148,43 @@ class FirebaseService {
 
   Future<Map<String, dynamic>>? _ensuring;
 
+  /// Why the last attempt to create/load the profile failed (null when it worked). Shown in the UI.
+  String? profileError;
+
+  static const String _rulesMsg =
+      'Firestore refused to read/create your profile. The Firestore rules are not published yet: open Firebase console -> '
+      'Firestore Database -> Rules, paste firebase/firestore.rules and press Publish (or run the "Deploy Firebase rules" '
+      'GitHub workflow). Your login is fine; the profile is created automatically right after.';
+
   /// Returns the signed-in user's profile, creating it (and reserving the unique username) on first use.
   /// [baseline] carries stats earned offline before the first sign-in; it is only used when the profile is created.
   Future<Map<String, dynamic>> ensureProfile({PlayerStats? baseline}) {
-    return _ensuring ??= _ensureProfile(baseline).whenComplete(() => _ensuring = null);
+    return _ensuring ??= _ensureTracked(baseline).whenComplete(() => _ensuring = null);
+  }
+
+  Future<Map<String, dynamic>> _ensureTracked(PlayerStats? b) async {
+    try {
+      final p = await _ensureProfile(b);
+      profileError = null;
+      return p;
+    } catch (e) {
+      profileError = friendly(e);
+      rethrow;
+    }
   }
 
   Future<Map<String, dynamic>> _ensureProfile(PlayerStats? b) async {
     final u = user;
     if (u == null) throw 'Not signed in';
     final ref = _users.doc(u.uid);
-    final snap = await ref.get();
+    DocumentSnapshot<Map<String, dynamic>> snap;
+    try {
+      snap = await ref.get();
+    } on FirebaseException catch (e) {
+      // Reading your own profile is always allowed by the rules, so a denial here means they are not deployed.
+      if (e.code == 'permission-denied') throw _rulesMsg;
+      rethrow;
+    }
     if (snap.exists) return snap.data()!;
     final base = preferredName ?? u.displayName ?? (u.isAnonymous ? 'Guest' : (u.email?.split('@').first ?? 'Player'));
     final photo = u.photoURL;
@@ -166,6 +192,12 @@ class FirebaseService {
       final name = i == 0 ? cleanName(base) : '${cleanName(base, maxLen: 15)}${_digits(4)}';
       final lower = name.toLowerCase();
       final bb = i < 3 ? b : null; // if the offline baseline is rejected by the rules, fall back to a fresh profile
+      try {
+        if ((await db.collection('usernames').doc(lower).get()).exists) continue; // already taken, try another name
+      } on FirebaseException catch (e) {
+        if (e.code == 'permission-denied') throw _rulesMsg;
+        rethrow;
+      }
       final batch = db.batch();
       batch.set(ref, {
         'username': name,

@@ -127,9 +127,10 @@ class AppState extends ChangeNotifier {
           return;
         }
       } catch (_) {}
+      if (fb.profileError != null && fb.profileError!.contains('rules')) break; // retrying cannot help until rules are published
       await Future.delayed(const Duration(milliseconds: 800));
     }
-    syncStatus = 'Cloud sync pending. It will retry when you are online.';
+    syncStatus = fb.profileError ?? 'Cloud sync pending. It will retry when you are online.';
     notifyListeners();
   }
 

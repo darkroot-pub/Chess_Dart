@@ -134,6 +134,7 @@ class _OnlineHubScreenState extends State<OnlineHubScreen> {
             } else {
               await sb.signIn(email.text.trim(), pass.text);
             }
+            await sb.ensureProfile(); // creates the profile if missing; shows the real reason if it cannot
             try { context.read<AppState>().storage.setLastEmail(email.text.trim()); } catch (_) {}
             await _refresh();
           }),
@@ -148,7 +149,7 @@ class _OnlineHubScreenState extends State<OnlineHubScreen> {
         const Divider(),
         OutlinedButton.icon(icon: const Icon(Icons.g_mobiledata, size: 28), label: const Text('Continue with Google'), onPressed: busy ? null : () => _run(() async { await sb.signInGoogle(); })),
         const SizedBox(height: 8),
-        OutlinedButton(onPressed: busy ? null : () => _run(() async { await sb.signInGuest(); await _refresh(); }), child: const Text('Continue as guest')),
+        OutlinedButton(onPressed: busy ? null : () => _run(() async { await sb.signInGuest(); await sb.ensureProfile(); await _refresh(); }), child: const Text('Continue as guest')),
       ]);
 
   Widget _lobby() => RefreshIndicator(
