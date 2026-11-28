@@ -15,6 +15,14 @@
       },
       "oauth_client": [
         {
+          "client_id": "937119390492-du5j0ku9bjac0co09pn52f9ljm5ovl35.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "com.darkroot.darkchess",
+            "certificate_hash": "b5197d51f7064d39b0f02b7e1eef8a140a8a94ad"
+          }
+        },
+        {
           "client_id": "937119390492-cr4b7tgmssi6d4tijfanm67ikjgev09l.apps.googleusercontent.com",
           "client_type": 3
         }
