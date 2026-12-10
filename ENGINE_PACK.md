@@ -42,18 +42,21 @@ entries in the workflow if 32-bit/x86_64 support is ever needed again.
 ## Publishing a new engine pack (maintainer)
 
 1. Push your app changes to `main` as usual (the normal APK workflow builds
-   the slim APK — no engine inside).
+   the slim APK — no engine inside). That is the only APK build.
 2. GitHub ▸ **Actions ▸ DarkChess engine pack ▸ Run workflow**:
    - `version`: integer for the new pack (start at `1`, then `2`, …). This
      becomes release tag `engine-v<version>`, which is the URL the app
      downloads from by default.
    - `stockfish_version`: the pub.dev `stockfish` package version to build
      (default `1.8.1`).
-3. The workflow (`.github/workflows/engine-pack.yml`) adds the plugin in the
-   runner only, builds an arm64 APK, extracts `libstockfish.so`, writes
-   `manifest.json` (SHA-256 + size from the actual file), and publishes both
-   as assets of the `engine-v<N>` GitHub Release. Re-running with the same
-   version replaces the release assets.
+3. The workflow (`.github/workflows/engine-pack.yml`) does **not** build the
+   app again. It downloads the stockfish package archive directly from pub.dev
+   (the real source), compiles only `libstockfish.so` with the Android
+   NDK/CMake using the package's own `android/CMakeLists.txt` (which also
+   downloads the NNUE networks it embeds), strips it, writes `manifest.json`
+   (SHA-256 + size from the actual file), and publishes both as assets of the
+   `engine-v<N>` GitHub Release. Re-running with the same version replaces
+   the release assets.
 4. Verify the release has **both** assets:
    `libstockfish-arm64-v8a.so` and `manifest.json`.
 5. Test a fresh install: first launch shows the download screen, the engine

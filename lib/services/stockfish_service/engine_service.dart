@@ -259,17 +259,21 @@ class EngineService {
 
 enum _EngineState { starting, ready, error, disposed }
 
-typedef _FnInit = Int32 Function();
-typedef _FnMain = Int32 Function();
-typedef _FnWrite = IntPtr Function(Pointer<Utf8>);
+// Dart-side signatures for the lookups below. The NATIVE signatures must be
+// written literally inside NativeFunction<...> (e.g. Int32, IntPtr): hiding
+// those marker types behind a typedef alias stops the FFI conversion to
+// int/Pointer and fails compilation — exactly the bug that broke the CI build.
+typedef _FnInit = int Function();
+typedef _FnMain = int Function();
+typedef _FnWrite = int Function(Pointer<Utf8>);
 typedef _FnRead = Pointer<Utf8> Function();
 
 DynamicLibrary _openStockfishLib(String path) => path.isEmpty ? DynamicLibrary.open('libstockfish.so') : DynamicLibrary.open(path);
 
-_FnInit _lookupInit(DynamicLibrary lib) => lib.lookup<NativeFunction<_FnInit>>('stockfish_init').asFunction();
-_FnMain _lookupMain(DynamicLibrary lib) => lib.lookup<NativeFunction<_FnMain>>('stockfish_main').asFunction();
-_FnWrite _lookupWrite(DynamicLibrary lib) => lib.lookup<NativeFunction<_FnWrite>>('stockfish_stdin_write').asFunction();
-_FnRead _lookupRead(DynamicLibrary lib) => lib.lookup<NativeFunction<_FnRead>>('stockfish_stdout_read').asFunction();
+_FnInit _lookupInit(DynamicLibrary lib) => lib.lookup<NativeFunction<Int32 Function()>>('stockfish_init').asFunction();
+_FnMain _lookupMain(DynamicLibrary lib) => lib.lookup<NativeFunction<Int32 Function()>>('stockfish_main').asFunction();
+_FnWrite _lookupWrite(DynamicLibrary lib) => lib.lookup<NativeFunction<IntPtr Function(Pointer<Utf8>)>>('stockfish_stdin_write').asFunction();
+_FnRead _lookupRead(DynamicLibrary lib) => lib.lookup<NativeFunction<Pointer<Utf8> Function()>>('stockfish_stdout_read').asFunction();
 
 void _engineMainIsolate(List<dynamic> args) {
   int code;
