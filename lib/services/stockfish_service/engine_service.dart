@@ -1,7 +1,11 @@
 import 'dart:async';
+import 'dart:ffi';
+import 'dart:isolate';
+
+import 'package:ffi/ffi.dart';
 import 'package:flutter/foundation.dart';
-import 'package:stockfish/stockfish.dart';
 import '../../core/constants/constants.dart';
+import '../engine_pack/engine_pack_service.dart';
 
 class EngineLine {
   final int multipv, depth;
@@ -12,17 +16,27 @@ class EngineLine {
   String? get best => pv.isEmpty ? null : pv.first;
 }
 
-/// Runs the bundled Stockfish through UCI. One shared instance, jobs are serialised.
+/// Runs Stockfish through UCI. One shared instance, jobs are serialised.
+///
+/// The engine is NOT bundled in the APK any more: [EnginePackService] downloads
+/// `libstockfish.so` after install (see ENGINE_PACK.md) and this service loads
+/// it by absolute path. As a development fallback, an empty path loads a
+/// bundled `libstockfish.so` by name when one is present (e.g. a local build
+/// that temporarily re-adds the old plugin).
 class EngineService {
   static final EngineService instance = EngineService._();
   EngineService._();
 
-  Stockfish? _sf;
+  _ExternalEngine? _engine;
   StreamSubscription<String>? _sub;
   Future<bool>? _initFuture;
   Future<void> _tail = Future.value();
   void Function(String line)? _onLine;
   bool available = false;
+  /// True when starting failed because no engine pack has been downloaded yet
+  /// (and no bundled fallback exists). Lets the UI offer "Download engine".
+  bool packMissing = false;
+  bool _disposing = false;
   VoidCallback? _stateListener;
 
   static final _fenRe = RegExp(r'^[1-8pnbrqkPNBRQK/]{15,80} [wb] (-|[KQkq]{1,4}) (-|[a-h][36]) \d{1,3} \d{1,4}$');
@@ -32,25 +46,29 @@ class EngineService {
   Future<bool> init() => _initFuture ??= _init();
 
   Future<bool> _init() async {
+    String? installedPath;
     try {
-      final sf = Stockfish();
-      _sf = sf;
+      final installed = await EnginePackService.instance.installedEngineFile();
+      installedPath = installed?.path;
+      final engine = _ExternalEngine(installedPath ?? '');
+      _engine = engine;
       int waited = 0;
-      while (sf.state.value == StockfishState.starting && waited < 15000) {
+      while (engine.state.value == _EngineState.starting && waited < 15000) {
         await Future.delayed(const Duration(milliseconds: 100));
         waited += 100;
       }
-      if (sf.state.value != StockfishState.ready) throw 'engine not ready';
+      if (engine.state.value != _EngineState.ready) throw 'engine not ready';
+      packMissing = false;
       // if the native engine dies later, forget it so that the next request starts a fresh one
       _stateListener = () {
-        if (sf.state.value != StockfishState.ready && identical(_sf, sf)) {
+        if (!_disposing && engine.state.value != _EngineState.ready && identical(_engine, engine)) {
           available = false;
           _initFuture = null;
         }
       };
-      sf.state.addListener(_stateListener!);
+      engine.state.addListener(_stateListener!);
       final uciOk = Completer<void>();
-      _sub = sf.stdout.listen((chunk) {
+      _sub = engine.stdout.listen((chunk) {
         for (final line in chunk.split('\n')) {
           final l = line.trim();
           if (l.isEmpty) continue;
@@ -58,15 +76,22 @@ class EngineService {
           _onLine?.call(l);
         }
       });
-      sf.stdin = 'uci';
+      engine.write('uci');
       await uciOk.future.timeout(const Duration(seconds: 10));
-      sf.stdin = 'setoption name Threads value 2';
-      sf.stdin = 'setoption name Hash value 32';
+      engine.write('setoption name Threads value 2');
+      engine.write('setoption name Hash value 32');
       available = true;
     } catch (e) {
       if (kDebugMode) debugPrint('Engine init failed: $e');
+      // No downloaded pack and no bundled fallback we could load: the user
+      // simply has not downloaded the engine yet.
+      packMissing = installedPath == null;
       available = false;
       _initFuture = null; // allow a retry instead of caching the failure forever
+      try {
+        _engine?.dispose();
+      } catch (_) {}
+      _engine = null;
     }
     return available;
   }
@@ -84,8 +109,9 @@ class EngineService {
   }
 
   void _send(String cmd) {
-    final sf = _sf;
-    if (sf != null) sf.stdin = cmd;
+    try {
+      _engine?.write(cmd);
+    } catch (_) {}
   }
 
   /// Waits until the engine has finished whatever it was doing (isready/readyok comes after any pending bestmove),
@@ -207,14 +233,135 @@ class EngineService {
   }
 
   Future<void> dispose() async {
+    _disposing = true;
     final l = _stateListener;
-    if (l != null) _sf?.state.removeListener(l);
+    if (l != null) _engine?.state.removeListener(l);
     _stateListener = null;
     await _sub?.cancel();
     _sub = null;
-    _sf?.dispose();
-    _sf = null;
+    try {
+      _engine?.dispose();
+    } catch (_) {}
+    _engine = null;
     _initFuture = null;
     available = false;
+    _disposing = false;
+  }
+}
+
+// ---------------------------------------------------------------------------
+// FFI loader for the downloaded engine (adapted from the `stockfish` package,
+// GPL-3.0, https://github.com/ArjanAswal/stockfish — same bridge protocol:
+// stockfish_init() creates pipes, stockfish_main() blocks in its own isolate
+// running the UCI loop, stockfish_stdout_read() is polled in another isolate).
+// The only change: the library is opened by the absolute path of the
+// downloaded pack instead of the bundled 'libstockfish.so'.
+
+enum _EngineState { starting, ready, error, disposed }
+
+typedef _FnInit = Int32 Function();
+typedef _FnMain = Int32 Function();
+typedef _FnWrite = IntPtr Function(Pointer<Utf8>);
+typedef _FnRead = Pointer<Utf8> Function();
+
+DynamicLibrary _openStockfishLib(String path) => path.isEmpty ? DynamicLibrary.open('libstockfish.so') : DynamicLibrary.open(path);
+
+_FnInit _lookupInit(DynamicLibrary lib) => lib.lookup<NativeFunction<_FnInit>>('stockfish_init').asFunction();
+_FnMain _lookupMain(DynamicLibrary lib) => lib.lookup<NativeFunction<_FnMain>>('stockfish_main').asFunction();
+_FnWrite _lookupWrite(DynamicLibrary lib) => lib.lookup<NativeFunction<_FnWrite>>('stockfish_stdin_write').asFunction();
+_FnRead _lookupRead(DynamicLibrary lib) => lib.lookup<NativeFunction<_FnRead>>('stockfish_stdout_read').asFunction();
+
+void _engineMainIsolate(List<dynamic> args) {
+  int code;
+  try {
+    code = _lookupMain(_openStockfishLib(args[0] as String))();
+  } catch (_) {
+    code = 1; // load/lookup failed inside the isolate: report a plain error exit
+  }
+  (args[1] as SendPort).send(code);
+}
+
+void _engineStdoutIsolate(List<dynamic> args) {
+  try {
+    final read = _lookupRead(_openStockfishLib(args[0] as String));
+    final port = args[1] as SendPort;
+    var previous = '';
+    while (true) {
+      final pointer = read();
+      if (pointer.address == 0) return;
+      final data = previous + pointer.toDartString();
+      final lines = data.split('\n');
+      previous = lines.removeLast();
+      for (final line in lines) {
+        port.send(line);
+      }
+    }
+  } catch (_) {
+    return; // library gone: end this isolate; the main isolate reports the failure
+  }
+}
+
+class _ExternalEngine {
+  _ExternalEngine(this._libPath) {
+    _mainSub = _mainPort.listen((message) => _cleanUp(message is int ? message : 1));
+    _stdoutSub = _stdoutPort.listen((message) {
+      if (message is String && !_stdoutController.isClosed) _stdoutController.add(message);
+    });
+    _boot();
+  }
+
+  final String _libPath;
+  final ValueNotifier<_EngineState> state = ValueNotifier(_EngineState.starting);
+  final _stdoutController = StreamController<String>.broadcast();
+  final _mainPort = ReceivePort();
+  final _stdoutPort = ReceivePort();
+  StreamSubscription<dynamic>? _mainSub;
+  StreamSubscription<dynamic>? _stdoutSub;
+  late final _FnWrite _write;
+  bool _closed = false;
+
+  Stream<String> get stdout => _stdoutController.stream;
+
+  Future<void> _boot() async {
+    try {
+      final lib = _openStockfishLib(_libPath);
+      _write = _lookupWrite(lib);
+      if (_lookupInit(lib)() != 0) throw StateError('stockfish_init failed');
+      await Isolate.spawn(_engineStdoutIsolate, [_libPath, _stdoutPort.sendPort], errorsAreFatal: false);
+      await Isolate.spawn(_engineMainIsolate, [_libPath, _mainPort.sendPort], errorsAreFatal: false);
+      if (!_closed) state.value = _EngineState.ready;
+    } catch (_) {
+      _cleanUp(1);
+    }
+  }
+
+  void write(String line) {
+    if (state.value != _EngineState.ready) throw StateError('Stockfish engine is not ready ($state.value)');
+    final pointer = '$line\n'.toNativeUtf8();
+    try {
+      _write(pointer);
+    } finally {
+      calloc.free(pointer);
+    }
+  }
+
+  void dispose() {
+    if (_closed) return;
+    try {
+      write('quit'); // the main isolate answers with its exit code -> _cleanUp
+    } catch (_) {
+      _cleanUp(1);
+    }
+  }
+
+  void _cleanUp(int exitCode) {
+    if (_closed) return;
+    _closed = true;
+    if (!_stdoutController.isClosed) _stdoutController.close();
+    _mainSub?.cancel();
+    _stdoutSub?.cancel();
+    _mainPort.close();
+    _stdoutPort.close();
+    state.value = exitCode == 0 ? _EngineState.disposed : _EngineState.error;
   }
 }

@@ -1,11 +1,14 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../../app/app.dart';
+import '../../app/nav.dart';
 import '../../core/theme/app_theme.dart';
 import '../../providers/app_state.dart';
 import '../../services/chess_service/chess_game.dart';
+import '../../services/engine_pack/engine_pack_service.dart';
 import '../../services/multiplayer_service/firebase_service.dart';
 import '../../services/stockfish_service/engine_service.dart';
+import '../download/engine_download_screen.dart';
 
 class SplashScreen extends StatefulWidget {
   const SplashScreen({super.key});
@@ -30,12 +33,28 @@ class _SplashScreenState extends State<SplashScreen> with SingleTickerProviderSt
       await FirebaseService.instance.init();
       app.attachFirebase();
     } catch (_) {}
-    EngineService.instance.init(); // warm up the AI engine in the background
+    EngineService.instance.init(); // warm up the AI engine in the background (no-op until the pack is downloaded)
+    // The engine is downloaded after install now: on a supported device with
+    // no pack yet, show the download screen before the app shell. The user can
+    // skip it there; it reappears next launch until the pack is installed.
+    var needsPack = false;
+    try {
+      needsPack = EnginePackService.instance.isSupported && !await EnginePackService.instance.isInstalled();
+    } catch (_) {}
     final left = 1800 - DateTime.now().difference(t0).inMilliseconds;
     if (left > 0) await Future.delayed(Duration(milliseconds: left));
     if (!mounted) return;
+    Widget home() => const MainShell();
     Navigator.of(context).pushReplacement(PageRouteBuilder(
-      pageBuilder: (_, __, ___) => const MainShell(),
+      pageBuilder: (_, __, ___) => needsPack
+          ? EngineDownloadScreen(
+              firstRun: true,
+              onContinue: () => navKey.currentState?.pushReplacement(PageRouteBuilder(
+                pageBuilder: (_, __, ___) => home(),
+                transitionsBuilder: (_, a, __, child) => FadeTransition(opacity: a, child: child),
+              )),
+            )
+          : home(),
       transitionsBuilder: (_, a, __, child) => FadeTransition(opacity: a, child: child),
     ));
   }

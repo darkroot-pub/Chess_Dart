@@ -1,0 +1,130 @@
+name: DarkChess engine pack
+
+# Builds libstockfish.so (Stockfish engine + NNUE networks embedded, exactly as
+# the old bundled `stockfish` plugin produced it) and publishes it — with a
+# manifest.json holding its SHA-256 and size — as assets of a GitHub Release
+# tagged engine-v<N>. The app downloads and verifies that file after install
+# instead of bundling it in the APK. See ENGINE_PACK.md.
+#
+# Run manually: Actions -> "DarkChess engine pack" -> Run workflow.
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Engine pack version (integer; release tag engine-v<version>)"
+        required: true
+        default: "1"
+      stockfish_version:
+        description: "pub.dev stockfish package version to build"
+        required: true
+        default: "1.8.1"
+
+# Publishing a release needs write access; no other job gets it.
+permissions:
+  contents: write
+
+concurrency:
+  group: engine-pack
+  cancel-in-progress: false
+
+jobs:
+  pack:
+    name: Build and publish engine pack
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+
+      - name: Generate Android project when missing
+        run: |
+          if [ ! -f android/gradlew ] || [ ! -f android/gradle/wrapper/gradle-wrapper.properties ]; then
+            rm -rf android
+            flutter create --platforms=android --org com.darkroot --project-name darkchess .
+          fi
+          test -f android/gradlew
+          chmod +x android/gradlew
+
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '17'
+          cache: gradle
+          cache-dependency-path: android/gradle/wrapper/gradle-wrapper.properties
+
+      - name: Add stockfish plugin in this runner only
+        shell: bash
+        env:
+          STOCKFISH_VERSION: ${{ inputs.stockfish_version }}
+        run: |
+          set -euo pipefail
+          # The app itself no longer depends on the plugin (the engine is
+          # downloaded at runtime now). Add it here — in the runner only,
+          # never committed — so Gradle/CMake compile the very same
+          # libstockfish.so the app used when the engine was bundled.
+          flutter pub add "stockfish:^$STOCKFISH_VERSION"
+
+      - name: Configure Android app
+        env:
+          # The APK built here is only a vehicle to compile the .so; it is
+          # never published. Debug signing is therefore fine (see
+          # tools/patch_android.py, which patches jcenter() in the stockfish
+          # plugin and falls back to the debug key when no key.properties).
+          REQUIRE_RELEASE_SIGNING: '0'
+        run: python3 tools/patch_android.py .
+
+      - name: Build release APK (engine extraction only)
+        shell: bash
+        run: |
+          set -euo pipefail
+          flutter build apk --release --target-platform=android-arm64
+          test -f build/app/outputs/flutter-apk/app-release.apk
+
+      - name: Extract engine and write manifest
+        shell: bash
+        env:
+          VERSION: ${{ inputs.version }}
+        run: |
+          set -euo pipefail
+          mkdir -p dist
+          unzip -p build/app/outputs/flutter-apk/app-release.apk lib/arm64-v8a/libstockfish.so > dist/libstockfish-arm64-v8a.so
+          test -s dist/libstockfish-arm64-v8a.so
+          size="$(stat -c%s dist/libstockfish-arm64-v8a.so)"
+          if [ "$size" -lt 1000000 ]; then
+            echo "::error::extracted libstockfish.so is suspiciously small ($size bytes)"
+            exit 1
+          fi
+          # The FFI bridge exports these; their absence means a wrong file.
+          grep -a -q 'stockfish_main' dist/libstockfish-arm64-v8a.so || { echo "::error::stockfish_main not found in extracted library"; exit 1; }
+          sha="$(sha256sum dist/libstockfish-arm64-v8a.so | awk '{print $1}')"
+          printf '{\n  "version": %s,\n  "engines": {\n    "arm64-v8a": {\n      "file": "libstockfish-arm64-v8a.so",\n      "sha256": "%s",\n      "sizeBytes": %s\n    }\n  }\n}\n' \
+            "$VERSION" "$sha" "$size" > dist/manifest.json
+          cat dist/manifest.json
+          {
+            echo "### Stockfish engine pack v$VERSION"
+            echo "- File: libstockfish-arm64-v8a.so ($size bytes — this is the size removed from every APK)"
+            echo "- SHA-256: $sha"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Publish GitHub release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ inputs.version }}
+        run: |
+          set -euo pipefail
+          tag="engine-v$VERSION"
+          if gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "Release $tag exists; replacing its assets."
+            gh release upload "$tag" dist/libstockfish-arm64-v8a.so dist/manifest.json --repo "$GITHUB_REPOSITORY" --clobber
+          else
+            gh release create "$tag" dist/libstockfish-arm64-v8a.so dist/manifest.json \
+              --repo "$GITHUB_REPOSITORY" \
+              --title "Stockfish engine pack v$VERSION" \
+              --notes "Downloadable Stockfish engine for DarkChess (arm64-v8a). The app downloads libstockfish-arm64-v8a.so after install and verifies size + SHA-256 from manifest.json before using it. Built by the engine-pack workflow from the stockfish pub package."
+          fi
+          echo "Published $tag"

@@ -4,7 +4,9 @@ import '../../core/constants/constants.dart';
 import '../../core/theme/app_theme.dart';
 import '../../providers/app_state.dart';
 import '../../services/chess_service/chess_game.dart';
+import '../../services/engine_pack/engine_pack_service.dart';
 import '../../widgets/chessboard/chess_board.dart';
+import '../download/engine_download_screen.dart';
 
 class SettingsScreen extends StatelessWidget {
   const SettingsScreen({super.key});
@@ -93,6 +95,9 @@ class SettingsPanel extends StatelessWidget {
         ]),
       ),
       const SizedBox(height: 18),
+      const Padding(padding: EdgeInsets.only(top: 10, bottom: 2), child: Text('Offline engine', style: TextStyle(fontWeight: FontWeight.w800, color: C.primary))),
+      const _EnginePackTile(),
+      const SizedBox(height: 8),
       ListTile(
         contentPadding: EdgeInsets.zero,
         leading: const Icon(Icons.info_outline, color: C.primary),
@@ -118,4 +123,59 @@ class SettingsPanel extends StatelessWidget {
       ),
     ]);
   }
+}
+
+/// Settings entry for the downloadable Stockfish engine pack: shows whether it
+/// is installed and opens [EngineDownloadScreen] to download/update/remove it.
+class _EnginePackTile extends StatefulWidget {
+  const _EnginePackTile();
+  @override
+  State<_EnginePackTile> createState() => _EnginePackTileState();
+}
+
+class _EnginePackTileState extends State<_EnginePackTile> {
+  bool _loading = true;
+  bool _installed = false;
+  int _version = 0;
+  int _size = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  Future<void> _load() async {
+    final pack = EnginePackService.instance;
+    final file = await pack.installedEngineFile();
+    final version = await pack.installedVersion();
+    final size = file == null ? 0 : await file.length();
+    if (!mounted) return;
+    setState(() {
+      _loading = false;
+      _installed = file != null;
+      _version = version;
+      _size = size;
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) => ListTile(
+        contentPadding: EdgeInsets.zero,
+        leading: Icon(_installed ? Icons.download_done : Icons.download, color: C.primary),
+        title: const Text('Stockfish engine pack', style: TextStyle(fontWeight: FontWeight.w600)),
+        subtitle: Text(
+          _loading
+              ? 'Checking…'
+              : _installed
+                  ? 'Ready • version $_version • ${EnginePackService.formatBytes(_size)} — AI, analysis & hints work offline'
+                  : 'Not downloaded — needed for vs AI, analysis & puzzle hints',
+          style: const TextStyle(fontSize: 12, color: C.text2),
+        ),
+        trailing: const Icon(Icons.chevron_right, color: C.text2),
+        onTap: () async {
+          await Navigator.of(context).push(MaterialPageRoute(builder: (_) => const EngineDownloadScreen()));
+          if (mounted) await _load();
+        },
+      );
 }

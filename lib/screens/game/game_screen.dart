@@ -7,6 +7,8 @@ import '../../providers/app_state.dart';
 import '../../providers/game_controller.dart';
 import '../../services/chess_service/chess_game.dart';
 import '../../services/lan_service.dart';
+import '../../services/stockfish_service/engine_service.dart';
+import '../download/engine_download_screen.dart';
 import '../../widgets/cards/common.dart';
 import '../../widgets/cards/guardian_widgets.dart';
 import '../../widgets/chessboard/chess_board.dart';
@@ -259,7 +261,15 @@ class _GameViewState extends State<_GameView> {
                           const Icon(Icons.error_outline, size: 16, color: C.error),
                           const SizedBox(width: 6),
                           const Expanded(child: Text('Dark Chess AI could not start', style: TextStyle(color: C.error, fontSize: 13))),
-                          TextButton(onPressed: c.retryEngine, child: const Text('Retry')),
+                          if (EngineService.instance.packMissing)
+                            TextButton(
+                              onPressed: () => Navigator.of(context)
+                                  .push(MaterialPageRoute(builder: (_) => const EngineDownloadScreen()))
+                                  .then((_) => c.retryEngine()),
+                              child: const Text('Download engine'),
+                            )
+                          else
+                            TextButton(onPressed: c.retryEngine, child: const Text('Retry')),
                         ])
                       : Text(status, style: TextStyle(color: g.inCheck && !c.over ? C.error : C.text2, fontWeight: FontWeight.w800, fontSize: 14)),
                 ),

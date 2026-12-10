@@ -113,15 +113,9 @@ jobs:
           GOOGLE_WEB_CLIENT_ID="$(python3 -c "import json; d=json.load(open('firebase/google-services.json')); print(next(c['client_id'] for c in d['client'][0]['oauth_client'] if c['client_type'] == 3))")"
           [ -n "$GOOGLE_WEB_CLIENT_ID" ] || { echo "::error::No web OAuth client in firebase/google-services.json; Google sign-in cannot work"; exit 1; }
           echo "Using Google web client ID from firebase/google-services.json"
-          # stockfish 1.8.1 still uses jcenter(), which Gradle 9 removed. Patch it right before building.
-          ROOT="${PUB_CACHE:-$HOME/.pub-cache}"
-          FILES="$(find "$ROOT" -type f -path '*/stockfish-*/android/*' \( -name 'build.gradle' -o -name 'build.gradle.kts' \))"
-          test -n "$FILES" || { echo "::error::stockfish plugin not found in $ROOT"; exit 1; }
-          while IFS= read -r F; do
-            sed -i 's/jcenter()/mavenCentral()/g' "$F"
-            echo "PATCHED $F"; sed -n '1,15p' "$F"
-          done <<< "$FILES"
-          ! grep -rn 'jcenter()' $FILES
+          # Stockfish is no longer bundled in the APK (it dominated the size):
+          # the engine is downloaded after install. See ENGINE_PACK.md and the
+          # separate "engine-pack" workflow that builds/publishes it.
           flutter build apk --release \
             --dart-define=GOOGLE_WEB_CLIENT_ID="$GOOGLE_WEB_CLIENT_ID"
           test -n "$(find build/app/outputs/flutter-apk -maxdepth 1 -type f -name '*.apk' -print -quit)"
