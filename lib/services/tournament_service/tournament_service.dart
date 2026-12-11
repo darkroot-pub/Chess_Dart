@@ -272,11 +272,13 @@ class TournamentService {
   List<PairingRec> _recs(List<TPairing> l) => l.map((p) => p.rec).toList();
 
   Future<void> _writeRound(Tournament t, List<PairingRec> pairs, List<TPlayer> players) async {
+    final hostState = await _games.ensureTournamentHost(t.id);
+    if (hostState.startsWith('owned') || hostState.startsWith('check')) throw 'Tournament host record: $hostState';
     final names = {for (final p in players) p.id: p.name};
     final docs = await Future.wait(pairs.map((g) async {
       String? gid;
       if (!g.isBye) {
-        gid = await _step('Create game (Realtime DB)', () => _games.createTournamentGame(tid: t.id, white: g.white, black: g.black!, minutes: t.minutes, incSec: t.incSec));
+        gid = await _step('Create game (Realtime DB, host record: $hostState)', () => _games.createTournamentGame(tid: t.id, white: g.white, black: g.black!, minutes: t.minutes, incSec: t.incSec));
       }
       return {
         'round': g.round,

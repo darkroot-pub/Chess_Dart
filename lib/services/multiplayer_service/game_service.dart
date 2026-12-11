@@ -243,6 +243,21 @@ class GameService {
     return ref.key!;
   }
 
+  /// Makes sure tournamentHosts/[tid] exists and belongs to me (creates it if missing, which also repairs
+  /// tournaments made before the rules were deployed). Returns a short status used in error messages.
+  Future<String> ensureTournamentHost(String tid) async {
+    final ref = db.ref('tournamentHosts/$tid');
+    try {
+      final s = await ref.get();
+      if (s.exists) return s.value == uid ? 'ok' : 'owned by another account (${s.value})';
+      await ref.set(uid);
+      return 'created';
+    } catch (e) {
+      final code = e is FirebaseException ? e.code : '$e';
+      return 'check failed ($code)';
+    }
+  }
+
   /// Reserves a tournament id in the Realtime Database so that only its host may create games for it.
   Future<bool> claimTournamentId(String tid) async {
     return _claim(db.ref('tournamentHosts/$tid'), uid);
