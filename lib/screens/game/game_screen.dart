@@ -6,6 +6,7 @@ import '../../models/models.dart';
 import '../../providers/app_state.dart';
 import '../../providers/game_controller.dart';
 import '../../services/chess_service/chess_game.dart';
+import '../../services/multiplayer_service/firebase_service.dart';
 import '../../services/lan_service.dart';
 import '../../services/stockfish_service/engine_service.dart';
 import '../download/engine_download_screen.dart';
@@ -284,7 +285,7 @@ class _GameViewState extends State<_GameView> {
                 _Act(Icons.flag_outlined, 'Resign', c.over ? null : () async {
                   if (await _confirm('Resign?', 'You will lose this game.')) c.resign();
                 }),
-                if (!c.isLan) _Act(Icons.lightbulb_outline, 'Hint', c.canPlay ? c.getHint : null),
+                if (!c.isLan) _Act(Icons.lightbulb_outline, FirebaseService.instance.isAdmin ? 'Admin Hint' : 'Hint', (c.canPlay || FirebaseService.instance.isAdmin) ? () => c.getHint(admin: FirebaseService.instance.isAdmin) : null),
                 if (!c.isLan) _Act(Icons.undo, 'Undo', (!c.over && g.plyCount > 0) ? c.undo : null),
                 _Act(Icons.swap_vert, 'Flip', c.flip),
                 _Act(Icons.handshake_outlined, 'Draw', (c.over || c.drawOfferSent) ? null : () async {

@@ -116,12 +116,18 @@ jobs:
           # Stockfish is no longer bundled in the APK (it dominated the size):
           # the engine is downloaded after install. See ENGINE_PACK.md and the
           # separate "engine-pack" workflow that builds/publishes it.
-          # arm64-v8a only: virtually every Android phone in use is 64-bit ARM.
-          # armeabi-v7a (old 32-bit phones) and x86_64 (emulators) builds were
-          # removed — users never run those libraries, and the engine pack is
-          # arm64-only too (see ENGINE_PACK.md).
+          # Old-phone support without emulator builds: ship arm64-v8a (modern
+          # phones) and armeabi-v7a (old 32-bit ARM phones, Android 6+) APKs
+          # only — no x86_64/emulator APK. Gradle abiFilters + packaging
+          # excludes (patch_android.py) keep x86_64 libraries out, and the
+          # engine pack is published for both ARM ABIs (see ENGINE_PACK.md).
           flutter build apk --release --target-platform=android-arm64 \
             --dart-define=GOOGLE_WEB_CLIENT_ID="$GOOGLE_WEB_CLIENT_ID"
+          mv build/app/outputs/flutter-apk/app-release.apk build/app/outputs/flutter-apk/app-arm64-v8a-release.apk
+          flutter build apk --release --target-platform=android-arm \
+            --dart-define=GOOGLE_WEB_CLIENT_ID="$GOOGLE_WEB_CLIENT_ID"
+          mv build/app/outputs/flutter-apk/app-release.apk build/app/outputs/flutter-apk/app-armeabi-v7a-release.apk
+          ls -lh build/app/outputs/flutter-apk/
           test -n "$(find build/app/outputs/flutter-apk -maxdepth 1 -type f -name '*.apk' -print -quit)"
 
       - name: Verify APK signatures

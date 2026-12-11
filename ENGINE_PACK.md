@@ -35,9 +35,11 @@ downloaded and verified once) lives in the app's private storage.
   pack, the download screen offers an update. Bump the pack version (below)
   to ship a new engine.
 
-Currently published for **arm64-v8a** only (`Abi.androidArm64`). The manifest
-format already supports more ABIs (`engines` maps ABI → file/hash/size); add
-entries in the workflow if 32-bit/x86_64 support is ever needed again.
+Published for **arm64-v8a** (modern phones) and **armeabi-v7a** (old 32-bit
+phones), both Android 6+ (API 23; the app's `minSdk` is 23). There is
+deliberately **no x86_64/emulator build and no iOS build** — the manifest's
+`engines` map keys the download by the device ABI (`Abi.androidArm64` /
+`Abi.androidArm`), and unsupported devices are told so on the download screen.
 
 ## Publishing a new engine pack (maintainer)
 
@@ -57,8 +59,10 @@ entries in the workflow if 32-bit/x86_64 support is ever needed again.
    (SHA-256 + size from the actual file), and publishes both as assets of the
    `engine-v<N>` GitHub Release. Re-running with the same version replaces
    the release assets.
-4. Verify the release has **both** assets:
-   `libstockfish-arm64-v8a.so` and `manifest.json`.
+4. Verify the release has **all three** assets:
+   `libstockfish-arm64-v8a.so`, `libstockfish-armeabi-v7a.so` and
+   `manifest.json` (manifest uploaded last, so downloads never see a
+   half-updated pair).
 5. Test a fresh install: first launch shows the download screen, the engine
    downloads, verifies, and vs-AI works offline afterwards.
 
@@ -85,8 +89,8 @@ flutter build apk --release \
   `manifest.json`). Download again; if it persists, re-run the engine-pack
   workflow for that version so file + manifest are regenerated together.
 - **Engine downloaded but "could not start"** — the `.so` does not match the
-  device ABI/OS (e.g. an x86 emulator needs an `x86_64` pack entry), or it
-  was built for a newer Android API. Check logcat for `Engine init failed`.
+  device ABI/OS (x86 emulators and iOS are unsupported by design), or it was
+  built for a newer Android API. Check logcat for `Engine init failed`.
 - **Remove a broken pack:** Settings ▸ Offline engine ▸ Remove downloaded
   engine, then download again.
 - **Size saving:** the workflow's summary prints the `.so` byte size — that

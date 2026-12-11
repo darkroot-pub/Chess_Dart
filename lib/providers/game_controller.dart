@@ -446,14 +446,22 @@ class GameController extends ChangeNotifier {
     _maybeAi();
   }
 
-  Future<void> getHint() async {
-    if (!canPlay || isLan) return; // no engine help in a game against a friend
+  Future<void> getHint({bool admin = false}) async {
+    // No engine help against a friend on LAN. Admins (developer account) may
+    // ask at any moment — even on the opponent's turn; everyone else only on
+    // their own turn (canPlay).
+    if (over || isLan) return;
+    if (!admin && !canPlay) return;
+    final plies = game.plyCount;
     hintText = 'Thinking…';
     notifyListeners();
     final lines = await EngineService.instance.analyse(game.fen, movetimeMs: 500);
     if (_disposed) return;
-    if (lines.isEmpty || lines.first.best == null) {
-      hintText = 'Hint unavailable: engine not ready';
+    if (game.plyCount != plies) {
+      hintText = 'Position changed — tap Hint again';
+      hint = null;
+    } else if (lines.isEmpty || lines.first.best == null) {
+      hintText = EngineService.instance.packMissing ? 'Hint unavailable: download the engine pack in Settings' : 'Hint unavailable: engine not ready';
       hint = null;
     } else {
       final m = game.findUci(lines.first.best!);

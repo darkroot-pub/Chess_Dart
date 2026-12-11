@@ -21,6 +21,19 @@ if "android.permission.INTERNET" not in xml:
         xml,
         count=1,
     )
+# Old-phone support (minSdk 23): the newest flutter_plugin_android_lifecycle
+# declares minSdk 24, which would block Android 6 devices at install time.
+# Its code only uses AndroidX backports, so waive its manifest check (same
+# for google_sign_in_android if a resolved version declares >23).
+if "xmlns:tools" not in xml:
+    xml = xml.replace('<manifest', '<manifest xmlns:tools="http://schemas.android.com/tools"', 1)
+if "overrideLibrary" not in xml:
+    xml = re.sub(
+        r"(<manifest\b[^>]*>)",
+        r'\1\n    <uses-sdk tools:overrideLibrary="io.flutter.plugins.flutter_plugin_android_lifecycle,io.flutter.plugins.googlesignin"/>',
+        xml,
+        count=1,
+    )
 xml = re.sub(r'android:label="[^"]*"', 'android:label="DarkChess"', xml, count=1)
 manifest.write_text(xml, encoding="utf-8")
 
@@ -90,9 +103,23 @@ if (keystorePropertiesFile.exists()) {
         )
 
 if gradle == kts:
-    g = re.sub(r'minSdk\s*=\s*flutter\.minSdkVersion', 'minSdk = 24', g)
+    g = re.sub(r'minSdk\s*=\s*flutter\.minSdkVersion', 'minSdk = 23', g)
+    if 'abiFilters' not in g:
+        # Old-phone support: 64-bit and 32-bit ARM phones (Android 6+), no x86.
+        g = g.replace('minSdk = 23', 'minSdk = 23\n        ndk { abiFilters.addAll(setOf("arm64-v8a", "armeabi-v7a")) }', 1)
 else:
-    g = re.sub(r'minSdkVersion\s+flutter\.minSdkVersion', 'minSdkVersion 24', g)
+    g = re.sub(r'minSdkVersion\s+flutter\.minSdkVersion', 'minSdkVersion 23', g)
+    if 'abiFilters' not in g:
+        g = g.replace('minSdkVersion 23', "minSdkVersion 23\n        ndk { abiFilters 'arm64-v8a', 'armeabi-v7a' }", 1)
+
+# abiFilters does not stop plugin AARs from packaging x86_64 .so files, so
+# exclude that folder at packaging time (emulator builds are not shipped).
+if 'lib/x86_64/**' not in g:
+    if gradle == kts:
+        packaging = '    packaging {\n        jniLibs {\n            excludes.addAll(setOf("lib/x86_64/**"))\n        }\n    }\n'
+    else:
+        packaging = "    packagingOptions {\n        jniLibs {\n            excludes = ['lib/x86_64/**']\n        }\n    }\n"
+    g = g.replace('    buildTypes {', packaging + '    buildTypes {', 1)
 
 gradle.write_text(g, encoding="utf-8")
 

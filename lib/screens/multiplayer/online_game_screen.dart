@@ -12,6 +12,7 @@ import '../../services/multiplayer_service/challenge_service.dart';
 import '../../services/multiplayer_service/firebase_service.dart';
 import '../../services/multiplayer_service/game_service.dart';
 import '../../services/multiplayer_service/realtime_service.dart';
+import '../../services/stockfish_service/engine_service.dart';
 import '../../services/tournament_service/tournament_service.dart';
 import '../../widgets/cards/common.dart';
 import '../../widgets/chessboard/chess_board.dart';
@@ -50,6 +51,8 @@ class _OnlineGameScreenState extends State<OnlineGameScreen> {
   Set<int> targets = {};
   String? error, notice;
   List<int>? premove; // queued pre-move [from, to], played automatically when the opponent has moved
+  List<int>? _hintArrow; // admin-only live hint arrow
+  String? _hintText; // admin-only live hint/analysis result line
   bool _finishedSeen = false, _sawLive = false, _recorded = false, _cleaned = false, _flagged = false, _resultShown = false;
   int _serverN = -1, _verifiedN = -1;
   DateTime _lastTimeoutTry = DateTime.fromMillisecondsSinceEpoch(0);
@@ -86,6 +89,68 @@ class _OnlineGameScreenState extends State<OnlineGameScreen> {
       _gKey = key;
     }
     return _g!;
+  }
+
+  // --- Admin-only live-match assistance (developer account; see FirebaseService.isAdmin) ---
+
+  String get _engineMissingText => EngineService.instance.packMissing ? 'Engine not downloaded — Settings ▸ Offline engine' : 'Engine not ready';
+
+  Future<void> _adminHint() async {
+    if (!fb.isAdmin || game == null || !game!.active || spectator) return;
+    final startN = game!.n;
+    setState(() => _hintText = 'Thinking…');
+    final lines = await EngineService.instance.analyse(cg.fen, movetimeMs: 500);
+    if (!mounted) return;
+    if (game == null || game!.n != startN) {
+      setState(() {
+        _hintArrow = null;
+        _hintText = 'Position changed — tap Hint again';
+      });
+      return;
+    }
+    final best = lines.isEmpty ? null : lines.first.best;
+    final m = best == null ? null : cg.findUci(best);
+    setState(() {
+      if (m == null) {
+        _hintArrow = null;
+        _hintText = _engineMissingText;
+      } else {
+        _hintArrow = [m.from, m.to];
+        _hintText = 'Hint: try ${cg.san(m)}';
+      }
+    });
+  }
+
+  Future<void> _adminAnalyse() async {
+    if (!fb.isAdmin || game == null || !game!.active || spectator) return;
+    final startN = game!.n;
+    setState(() => _hintText = 'Analysing…');
+    final lines = await EngineService.instance.analyse(cg.fen, movetimeMs: 700, multiPv: 2);
+    if (!mounted) return;
+    if (game == null || game!.n != startN) {
+      setState(() {
+        _hintArrow = null;
+        _hintText = 'Position changed — tap Analyse again';
+      });
+      return;
+    }
+    final b = lines.isEmpty ? null : lines.first;
+    final m = b?.best == null ? null : cg.findUci(b!.best!);
+    setState(() {
+      if (b == null || m == null) {
+        _hintArrow = null;
+        _hintText = _engineMissingText;
+      } else {
+        _hintArrow = [m.from, m.to];
+        final ev = b.mate != null ? 'mate in ${b.mate!.abs()}' : '${b.whiteCp >= 0 ? '+' : ''}${(b.whiteCp / 100).toStringAsFixed(2)}';
+        var text = 'Best ${cg.san(m)} ($ev)';
+        if (lines.length > 1 && lines[1].best != null) {
+          final m2 = cg.findUci(lines[1].best!);
+          if (m2 != null) text += ' • Alt ${cg.san(m2)}';
+        }
+        _hintText = text;
+      }
+    });
   }
 
   @override
@@ -148,6 +213,10 @@ class _OnlineGameScreenState extends State<OnlineGameScreen> {
     setState(() {
       game = g;
       if (reverted) error = 'That move was rejected.';
+      if (grew) {
+        _hintArrow = null;
+        _hintText = null;
+      }
     });
     if (first) {
       flipped = !spectator && myColor == kBlack;
@@ -553,6 +622,7 @@ class _OnlineGameScreenState extends State<OnlineGameScreen> {
                 lastTo: lt,
                 checkSq: g.inCheck ? g.kingSquare(g.turn) : null,
                 premove: premove,
+                arrow: _hintArrow,
                 canDrag: (sq) => !spectator && (myTurn || _canPremove) && g.board[sq] != 0 && pieceColor(g.board[sq]) == myColor,
                 onTap: _tap,
                 onDrop: (f, t) {
@@ -595,6 +665,14 @@ class _OnlineGameScreenState extends State<OnlineGameScreen> {
                 ),
               ),
             ),
+            if (_hintText != null)
+              Padding(
+                padding: const EdgeInsets.only(bottom: 6),
+                child: Align(
+                  alignment: Alignment.centerLeft,
+                  child: Text(_hintText!, style: const TextStyle(color: C.primary, fontWeight: FontWeight.w800, fontSize: 13)),
+                ),
+              ),
             if (drawOfferFromOpp)
               AppCard(
                 padding: const EdgeInsets.all(8),
@@ -608,14 +686,21 @@ class _OnlineGameScreenState extends State<OnlineGameScreen> {
             Container(
               decoration: cardDeco(),
               padding: const EdgeInsets.symmetric(vertical: 6),
-              child: Row(mainAxisAlignment: MainAxisAlignment.spaceAround, children: [
-                TextButton.icon(
-                  onPressed: gm.active && player ? () => _confirm(gm.n < 2 ? 'Abort game?' : 'Resign?', gm.n < 2 ? 'No result and no rating change.' : 'You will lose this game.', () => gm.n < 2 ? gs.abort(gm) : gs.resign(gm)) : null,
-                  icon: const Icon(Icons.flag_outlined),
-                  label: Text(gm.n < 2 ? 'Abort' : 'Resign'),
-                ),
-                TextButton.icon(onPressed: gm.active && player && !drawSent && gm.n >= 2 ? () => _confirm('Offer a draw?', 'Your opponent can accept or decline.', () => gs.offerDraw(gm)) : null, icon: const Icon(Icons.handshake_outlined), label: const Text('Draw')),
-                TextButton.icon(onPressed: () => setState(() => flipped = !flipped), icon: const Icon(Icons.swap_vert), label: const Text('Flip')),
+              child: Column(mainAxisSize: MainAxisSize.min, children: [
+                Row(mainAxisAlignment: MainAxisAlignment.spaceAround, children: [
+                  TextButton.icon(
+                    onPressed: gm.active && player ? () => _confirm(gm.n < 2 ? 'Abort game?' : 'Resign?', gm.n < 2 ? 'No result and no rating change.' : 'You will lose this game.', () => gm.n < 2 ? gs.abort(gm) : gs.resign(gm)) : null,
+                    icon: const Icon(Icons.flag_outlined),
+                    label: Text(gm.n < 2 ? 'Abort' : 'Resign'),
+                  ),
+                  TextButton.icon(onPressed: gm.active && player && !drawSent && gm.n >= 2 ? () => _confirm('Offer a draw?', 'Your opponent can accept or decline.', () => gs.offerDraw(gm)) : null, icon: const Icon(Icons.handshake_outlined), label: const Text('Draw')),
+                  TextButton.icon(onPressed: () => setState(() => flipped = !flipped), icon: const Icon(Icons.swap_vert), label: const Text('Flip')),
+                ]),
+                if (fb.isAdmin && gm.active && player)
+                  Row(mainAxisAlignment: MainAxisAlignment.spaceAround, children: [
+                    TextButton.icon(onPressed: _adminHint, icon: const Icon(Icons.lightbulb_outline, color: C.primary), label: const Text('Admin Hint')),
+                    TextButton.icon(onPressed: _adminAnalyse, icon: const Icon(Icons.analytics_outlined, color: C.primary), label: const Text('Analyse')),
+                  ]),
               ]),
             ),
             const SizedBox(height: 8),

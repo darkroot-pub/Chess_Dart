@@ -45,6 +45,14 @@ class FirebaseService {
   User? get user => available ? auth.currentUser : null;
   String? get uid => user?.uid;
   bool get signedIn => user != null;
+
+  /// The developer account with extra in-app privileges (live-match hints and
+  /// the admin tools on the Profile tab). Client-side only: this checks the
+  /// verified email of the signed-in Firebase account and grants no extra
+  /// server/Firestore access beyond what the account already has.
+  static const adminEmail = 'davidstha900@gmail.com';
+  bool get isAdmin => user?.email?.toLowerCase() == adminEmail;
+
   Stream<User?> get authChanges => auth.authStateChanges();
 
   CollectionReference<Map<String, dynamic>> get _users => db.collection('users');

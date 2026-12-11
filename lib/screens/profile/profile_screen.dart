@@ -1,9 +1,13 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 import '../../core/theme/app_theme.dart';
 import '../../providers/app_state.dart';
+import '../../services/engine_pack/engine_pack_service.dart';
 import '../../services/multiplayer_service/firebase_service.dart';
 import '../../services/stockfish_service/analysis_jobs.dart';
+import '../../services/stockfish_service/engine_service.dart';
+import '../download/engine_download_screen.dart';
 import '../../widgets/cards/common.dart';
 import '../../widgets/cards/ui_kit.dart';
 import '../leaderboard/leaderboard_screen.dart';
@@ -57,6 +61,18 @@ class ProfileScreen extends StatelessWidget {
                     child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                       Row(children: [
                         Flexible(child: Text(st.username, style: const TextStyle(fontSize: 23, fontWeight: FontWeight.w900, color: Colors.white), overflow: TextOverflow.ellipsis)),
+                        if (sb.isAdmin) ...[
+                          const SizedBox(width: 8),
+                          Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                            decoration: BoxDecoration(color: const Color(0xFFF59E0B), borderRadius: BorderRadius.circular(10)),
+                            child: const Row(mainAxisSize: MainAxisSize.min, children: [
+                              Icon(Icons.admin_panel_settings, size: 12, color: Color(0xFF3A2503)),
+                              SizedBox(width: 3),
+                              Text('ADMIN', style: TextStyle(fontSize: 10, fontWeight: FontWeight.w900, color: Color(0xFF3A2503))),
+                            ]),
+                          ),
+                        ],
                         IconButton(visualDensity: VisualDensity.compact, icon: const Icon(Icons.edit, size: 18, color: Colors.white70), onPressed: () => _rename(context, app)),
                       ]),
                       if (app.email != null && app.email!.isNotEmpty) Text(app.email!, style: const TextStyle(fontSize: 12.5, color: Colors.white70), overflow: TextOverflow.ellipsis),
@@ -115,6 +131,85 @@ class ProfileScreen extends StatelessWidget {
                   const SizedBox(width: 10),
                   Expanded(child: Text(app.syncStatus.isEmpty ? 'Progress is saved to your account' : app.syncStatus, style: const TextStyle(fontSize: 12.5, color: C.text2))),
                   TextButton(onPressed: () => app.syncProfile(), child: const Text('Sync now')),
+                ]),
+              )),
+            ],
+            if (sb.isAdmin) ...[
+              const SizedBox(height: 12),
+              r(SectionTitle('Admin', trailing: Container(
+                padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
+                decoration: BoxDecoration(color: const Color(0xFFF59E0B), borderRadius: BorderRadius.circular(10)),
+                child: const Row(mainAxisSize: MainAxisSize.min, children: [
+                  Icon(Icons.admin_panel_settings, size: 12, color: Color(0xFF3A2503)),
+                  SizedBox(width: 3),
+                  Text('ADMIN', style: TextStyle(fontSize: 10, fontWeight: FontWeight.w900, color: Color(0xFF3A2503))),
+                ]),
+              ))),
+              r(Container(
+                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
+                decoration: cardDeco(radius: 18),
+                child: Column(children: [
+                  ListTile(
+                    leading: const Icon(Icons.extension, color: C.primary),
+                    title: const Text('Engine pack', style: TextStyle(fontWeight: FontWeight.w700)),
+                    subtitle: const Text('Download, update or remove the Stockfish engine', style: TextStyle(fontSize: 12, color: C.text2)),
+                    trailing: const Icon(Icons.chevron_right, color: C.text2),
+                    onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const EngineDownloadScreen())),
+                  ),
+                  const Divider(height: 1, indent: 16, endIndent: 16),
+                  ListTile(
+                    leading: const Icon(Icons.restart_alt, color: C.primary),
+                    title: const Text('Restart chess engine', style: TextStyle(fontWeight: FontWeight.w700)),
+                    subtitle: Text(EngineService.instance.available ? 'Engine is running — tap to restart it' : 'Engine is not running — tap to start it', style: const TextStyle(fontSize: 12, color: C.text2)),
+                    onTap: () async {
+                      final ok = await EngineService.instance.restart();
+                      if (context.mounted) snack(context, ok ? 'Chess engine is running' : 'Engine not available — download the pack above');
+                    },
+                  ),
+                  const Divider(height: 1, indent: 16, endIndent: 16),
+                  ListTile(
+                    leading: const Icon(Icons.copy_all_outlined, color: C.primary),
+                    title: const Text('Copy diagnostics', style: TextStyle(fontWeight: FontWeight.w700)),
+                    subtitle: const Text('Account, engine status and pack status for support', style: TextStyle(fontSize: 12, color: C.text2)),
+                    onTap: () async {
+                      final pack = await EnginePackService.instance.isInstalled();
+                      final text = [
+                        'DarkChess diagnostics',
+                        'Account: ${sb.user?.email ?? '-'}',
+                        'User ID: ${sb.uid ?? '-'}',
+                        'Admin: true',
+                        'Engine pack installed: $pack',
+                        'Engine running: ${EngineService.instance.available}',
+                      ].join('\n');
+                      await Clipboard.setData(ClipboardData(text: text));
+                      if (context.mounted) snack(context, 'Diagnostics copied');
+                    },
+                  ),
+                  if (app.saved != null) ...[
+                    const Divider(height: 1, indent: 16, endIndent: 16),
+                    ListTile(
+                      leading: const Icon(Icons.delete_outline, color: C.error),
+                      title: const Text('Clear saved game', style: TextStyle(fontWeight: FontWeight.w700)),
+                      subtitle: const Text('Delete the in-progress saved game on this device', style: TextStyle(fontSize: 12, color: C.text2)),
+                      onTap: () async {
+                        final confirmed = await showDialog<bool>(
+                          context: context,
+                          builder: (d) => AlertDialog(
+                            title: const Text('Clear saved game?'),
+                            content: const Text('The in-progress game saved on this device will be deleted.'),
+                            actions: [
+                              TextButton(onPressed: () => Navigator.pop(d, false), child: const Text('Cancel')),
+                              TextButton(onPressed: () => Navigator.pop(d, true), child: const Text('Clear')),
+                            ],
+                          ),
+                        );
+                        if (confirmed == true) {
+                          app.setSaved(null);
+                          if (context.mounted) snack(context, 'Saved game cleared');
+                        }
+                      },
+                    ),
+                  ],
                 ]),
               )),
             ],

@@ -70,12 +70,12 @@ jobs:
             sudo apt-get update -qq && sudo apt-get install -y -qq cmake ninja-build
           fi
 
-      - name: Build libstockfish.so only (arm64-v8a, Release)
+      - name: Build libstockfish.so for arm64-v8a and armeabi-v7a (Release)
         shell: bash
         run: |
           set -euo pipefail
           src="$RUNNER_TEMP/stockfish-src"
-          build="$RUNNER_TEMP/stockfish-build"
+          strip="$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-strip"
           # Same CMakeLists.txt the plugin's Gradle build uses. c++_static makes
           # the downloaded .so self-contained (no libc++_shared.so to find at
           # load time from app storage). Its file(DOWNLOAD ...) lines fetch the
@@ -83,46 +83,58 @@ jobs:
           # CMake 4 removed compatibility with < 3.5, but the package requires
           # only 3.4.1 — allow the old minimum explicitly instead of editing
           # upstream's CMakeLists.txt.
-          cmake -S "$src/android" -B "$build" -G Ninja \
-            -DCMAKE_POLICY_VERSION_MINIMUM=3.5 \
-            -DCMAKE_TOOLCHAIN_FILE="$ANDROID_NDK_HOME/build/cmake/android.toolchain.cmake" \
-            -DANDROID_ABI=arm64-v8a \
-            -DANDROID_PLATFORM=android-24 \
-            -DANDROID_STL=c++_static \
-            -DCMAKE_CXX_FLAGS=-std=c++17 \
-            -DCMAKE_BUILD_TYPE=Release
-          cmake --build "$build" -j"$(nproc)"
-          so="$(find "$build" -name 'libstockfish.so' -type f | head -1)"
-          [ -n "$so" ] || { echo "::error::libstockfish.so was not produced"; exit 1; }
-          mkdir -p dist
-          cp "$so" dist/libstockfish-arm64-v8a.so
-          strip="$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-strip"
-          if [ -x "$strip" ]; then "$strip" --strip-unneeded dist/libstockfish-arm64-v8a.so; fi
-          test -s dist/libstockfish-arm64-v8a.so
-          echo "Built dist/libstockfish-arm64-v8a.so"
+          # Both ARM ABIs are built (modern phones + old 32-bit phones); there
+          # is deliberately no x86_64/emulator build.
+          for abi in arm64-v8a armeabi-v7a; do
+            build="$RUNNER_TEMP/stockfish-build-$abi"
+            out="$RUNNER_TEMP/stockfish-out-$abi"
+            mkdir -p "$out" dist
+            cmake -S "$src/android" -B "$build" -G Ninja \
+              -DCMAKE_POLICY_VERSION_MINIMUM=3.5 \
+              -DCMAKE_TOOLCHAIN_FILE="$ANDROID_NDK_HOME/build/cmake/android.toolchain.cmake" \
+              -DANDROID_ABI="$abi" \
+              -DANDROID_PLATFORM=android-23 \
+              -DANDROID_STL=c++_static \
+              -DCMAKE_CXX_FLAGS=-std=c++17 \
+              -DCMAKE_BUILD_TYPE=Release \
+              -DCMAKE_LIBRARY_OUTPUT_DIRECTORY="$out"
+            cmake --build "$build" -j"$(nproc)"
+            so="$(find "$out" "$build" -name 'libstockfish.so' -type f | head -1)"
+            [ -n "$so" ] || { echo "::error::libstockfish.so was not produced for $abi"; exit 1; }
+            cp "$so" "dist/libstockfish-$abi.so"
+            if [ -x "$strip" ]; then "$strip" --strip-unneeded "dist/libstockfish-$abi.so"; fi
+            test -s "dist/libstockfish-$abi.so"
+            echo "Built dist/libstockfish-$abi.so"
+          done
 
-      - name: Write manifest for the engine file
+      - name: Write manifest for the engine files
         shell: bash
         env:
           VERSION: ${{ inputs.version }}
         run: |
           set -euo pipefail
-          size="$(stat -c%s dist/libstockfish-arm64-v8a.so)"
-          if [ "$size" -lt 1000000 ]; then
-            echo "::error::libstockfish.so is suspiciously small ($size bytes)"
-            exit 1
-          fi
-          # The FFI bridge exports these symbols; their absence means a wrong file.
-          grep -a -q 'stockfish_main' dist/libstockfish-arm64-v8a.so || { echo "::error::stockfish_main not found in built library"; exit 1; }
-          grep -a -q 'stockfish_init' dist/libstockfish-arm64-v8a.so || { echo "::error::stockfish_init not found in built library"; exit 1; }
-          sha="$(sha256sum dist/libstockfish-arm64-v8a.so | awk '{print $1}')"
-          printf '{\n  "version": %s,\n  "engines": {\n    "arm64-v8a": {\n      "file": "libstockfish-arm64-v8a.so",\n      "sha256": "%s",\n      "sizeBytes": %s\n    }\n  }\n}\n' \
-            "$VERSION" "$sha" "$size" > dist/manifest.json
+          entries=""
+          for abi in arm64-v8a armeabi-v7a; do
+            f="dist/libstockfish-$abi.so"
+            test -s "$f"
+            size="$(stat -c%s "$f")"
+            if [ "$size" -lt 1000000 ]; then
+              echo "::error::$f is suspiciously small ($size bytes)"
+              exit 1
+            fi
+            # The FFI bridge exports these symbols; their absence means a wrong file.
+            grep -a -q 'stockfish_main' "$f" || { echo "::error::stockfish_main not found in $f"; exit 1; }
+            grep -a -q 'stockfish_init' "$f" || { echo "::error::stockfish_init not found in $f"; exit 1; }
+            sha="$(sha256sum "$f" | awk '{print $1}')"
+            entry=$(printf '"%s": {"file": "libstockfish-%s.so", "sha256": "%s", "sizeBytes": %s}' "$abi" "$abi" "$sha" "$size")
+            entries="${entries:+$entries, }$entry"
+            echo "- $abi: $f ($size bytes, sha256 $sha)" >> "$GITHUB_STEP_SUMMARY"
+          done
+          printf '{\n  "version": %s,\n  "engines": {%s}\n}\n' "$VERSION" "$entries" > dist/manifest.json
           cat dist/manifest.json
           {
             echo "### Stockfish engine pack v$VERSION"
-            echo "- File: libstockfish-arm64-v8a.so ($size bytes — this is the size removed from every APK)"
-            echo "- SHA-256: $sha"
+            echo "- arm64-v8a + armeabi-v7a (old 32-bit phones); no x86_64/emulator build"
           } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Publish GitHub release
@@ -135,11 +147,11 @@ jobs:
           tag="engine-v$VERSION"
           if gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
             echo "Release $tag exists; replacing its assets."
-            gh release upload "$tag" dist/libstockfish-arm64-v8a.so dist/manifest.json --repo "$GITHUB_REPOSITORY" --clobber
+            gh release upload "$tag" dist/libstockfish-arm64-v8a.so dist/libstockfish-armeabi-v7a.so dist/manifest.json --repo "$GITHUB_REPOSITORY" --clobber
           else
-            gh release create "$tag" dist/libstockfish-arm64-v8a.so dist/manifest.json \
+            gh release create "$tag" dist/libstockfish-arm64-v8a.so dist/libstockfish-armeabi-v7a.so dist/manifest.json \
               --repo "$GITHUB_REPOSITORY" \
               --title "Stockfish engine pack v$VERSION" \
-              --notes "Downloadable Stockfish engine for DarkChess (arm64-v8a), built from the stockfish package downloaded from pub.dev. The app downloads libstockfish-arm64-v8a.so after install and verifies size + SHA-256 from manifest.json before using it."
+              --notes "Downloadable Stockfish engine for DarkChess (arm64-v8a + armeabi-v7a for old 32-bit phones; no x86_64/emulator build), built from the stockfish package downloaded from pub.dev. The app downloads the .so matching your phone's CPU after install and verifies size + SHA-256 from manifest.json before using it."
           fi
           echo "Published $tag"
