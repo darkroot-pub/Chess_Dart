@@ -4,31 +4,18 @@ import 'package:flutter_svg/flutter_svg.dart';
 import '../../core/constants/constants.dart';
 import '../../services/chess_service/chess_game.dart';
 
-/// Decode width for the 3D piece PNGs, rounded up to a multiple of 32 so the same few sizes are reused everywhere
-/// (and can be loaded ahead of time with [precachePieces]).
-int pieceDecodeWidth(double physicalPx) => ((physicalPx / 32).ceil() * 32).clamp(64, 512);
-
-/// Loads the 12 piece images at board size before a game starts, so the first moves do not stutter.
-/// Only the 3D set uses raster images; the SVG sets are tiny and load instantly.
-void precachePieces(BuildContext context, String set, double boardSide) {
-  if (set != 'lowpoly3d') return;
-  final w = pieceDecodeWidth(boardSide / 8 * 0.94 * MediaQuery.devicePixelRatioOf(context));
-  for (final k in const ['wK', 'wQ', 'wR', 'wB', 'wN', 'wP', 'bK', 'bQ', 'bR', 'bB', 'bN', 'bP']) {
-    precacheImage(ResizeImage(AssetImage('assets/pieces/lowpoly3d/$k.png'), width: w), context).catchError((_) {});
-  }
-}
-
 class PieceImage extends StatelessWidget {
   final int piece;
   final String set;
   final double size;
   const PieceImage(this.piece, this.set, this.size, {super.key});
   @override
-  Widget build(BuildContext context) => set == 'lowpoly3d'
-      // rendered from the 3D low-poly model (PNG, tall & narrow): sit on the square's baseline.
-      // cacheWidth decodes the 512px source at on-screen size: far less memory and no decode jank.
-      ? Image.asset('assets/pieces/lowpoly3d/${pieceKey(piece)}.png', width: size, height: size, cacheWidth: pieceDecodeWidth(size * MediaQuery.devicePixelRatioOf(context)), fit: BoxFit.contain, alignment: Alignment.bottomCenter, filterQuality: FilterQuality.medium, gaplessPlayback: true)
-      : SvgPicture.asset('assets/pieces/$set/${pieceKey(piece)}.svg', width: size, height: size);
+  Widget build(BuildContext context) {
+    // Defensive fallback: a removed/unknown set (e.g. cloud-restored settings
+    // from before the low-poly set was dropped) renders as the standard set.
+    final effective = kPieceSets.contains(set) ? set : 'cburnett';
+    return SvgPicture.asset('assets/pieces/$effective/${pieceKey(piece)}.svg', width: size, height: size);
+  }
 }
 
 /// Interactive 8x8 board: tap-to-move, drag-and-drop, highlights, arrows and move-quality badges.

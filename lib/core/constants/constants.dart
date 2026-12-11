@@ -7,7 +7,7 @@ class FirebaseConfig {
 }
 
 const List<String> kPieceSets = [
-  'lowpoly3d', 'cburnett', 'merida', 'alpha', 'staunty', 'cardinal', 'governor', 'california', 'caliente', 'anarcandy',
+  'cburnett', 'merida', 'alpha', 'staunty', 'cardinal', 'governor', 'california', 'caliente', 'anarcandy',
   'celtic', 'chess7', 'chessnut', 'companion', 'cooke', 'dubrovny', 'fantasy', 'firi', 'fresca', 'gioco',
   'horsey', 'icpieces', 'pixel', 'spatial',
 ];

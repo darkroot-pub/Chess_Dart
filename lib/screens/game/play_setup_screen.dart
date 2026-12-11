@@ -66,7 +66,7 @@ class _PlaySetupScreenState extends State<PlaySetupScreen> {
                   : Container(
                       width: 64, height: 64,
                       decoration: BoxDecoration(borderRadius: BorderRadius.circular(20), gradient: const LinearGradient(begin: Alignment.topLeft, end: Alignment.bottomRight, colors: [Color(0xFF3B82F6), Color(0xFF1D4ED8)]), boxShadow: const [BoxShadow(color: Color(0x552563EB), blurRadius: 14, offset: Offset(0, 6))]),
-                      child: Center(child: PieceImage(makePiece(kN, kWhite), 'lowpoly3d', 48)),
+                      child: Center(child: PieceImage(makePiece(kN, kWhite), set, 48)),
                     ),
             ),
           ]),

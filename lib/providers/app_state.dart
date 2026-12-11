@@ -42,11 +42,16 @@ class AppState extends ChangeNotifier {
     AnalysisJobs.instance.bind(storage);
     settings = storage.loadSettings();
     if (!storage.uiV2) {
-      // one-time: switch existing installs to the new 3D pieces + Ocean board
-      settings.pieceSet = 'lowpoly3d';
+      // one-time: switch existing installs to the Ocean board
       settings.boardTheme = 6;
       await storage.saveSettings(settings);
       await storage.setUiV2();
+    }
+    if (!kPieceSets.contains(settings.pieceSet)) {
+      // The 3D low-poly set was removed; fall back to the standard set for
+      // anyone who had it selected locally or restored from cloud progress.
+      settings.pieceSet = 'cburnett';
+      await storage.saveSettings(settings);
     }
     stats = storage.loadStats();
     history = storage.loadHistory();

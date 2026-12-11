@@ -88,7 +88,7 @@ class SettingsPanel extends StatelessWidget {
                 decoration: BoxDecoration(color: app.boardTheme.light, borderRadius: BorderRadius.circular(12), border: Border.all(color: s.pieceSet == name ? C.primary : C.border, width: s.pieceSet == name ? 3 : 1)),
                 child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
                   Row(mainAxisAlignment: MainAxisAlignment.center, children: [PieceImage(makePiece(kN, kWhite), name, 32), PieceImage(makePiece(kN, kBlack), name, 32)]),
-                  Text(name == 'lowpoly3d' ? '3D Low-poly' : (name[0].toUpperCase() + name.substring(1)), style: const TextStyle(fontSize: 10, color: C.text, fontWeight: FontWeight.w700), overflow: TextOverflow.ellipsis),
+                  Text(name[0].toUpperCase() + name.substring(1), style: const TextStyle(fontSize: 10, color: C.text, fontWeight: FontWeight.w700), overflow: TextOverflow.ellipsis),
                 ]),
               ),
             ),
@@ -108,10 +108,8 @@ class SettingsPanel extends StatelessWidget {
             title: const Text('Credits'),
             content: const SingleChildScrollView(
               child: Text(
-                '3D chess pieces and board art are based on "Low Poly Chess Set" by hanoldaa '
-                '(https://sketchfab.com/3d-models/low-poly-chess-set-0f440e2b01ca42f8b3fdee8178c51f20), '
-                'licensed under CC-BY-4.0 (http://creativecommons.org/licenses/by/4.0/). '
-                'Images were rendered from the model.\n\n'
+                'Board and banner artwork is based on "Low Poly Chess Set" by hanoldaa, '
+                'licensed under CC-BY-4.0 (http://creativecommons.org/licenses/by/4.0/).\n\n'
                 'Guardian character: "Spirit Blossom Kindred" (https://sketchfab.com/3d-models/spirit-blossom-kindred-85187f9f246f4702b7c137dcc6c0fc12) '
                 'by Retronous (https://sketchfab.com/Retronous) licensed under CC-BY-4.0 (http://creativecommons.org/licenses/by/4.0/). Rendered to turntable frames.\n\n'
                 'Other piece sets: lichess.org (see their licenses). Dark Chess AI is powered by the open-source Stockfish engine (GPLv3, https://stockfishchess.org).',

@@ -54,9 +54,6 @@ class _GameViewState extends State<_GameView> {
   void initState() {
     super.initState();
     context.read<GameController>().askPromotion = _askPromotion;
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) precachePieces(context, context.read<AppState>().settings.pieceSet, MediaQuery.sizeOf(context).width - 34);
-    });
   }
 
   Future<int?> _askPromotion(int color) {

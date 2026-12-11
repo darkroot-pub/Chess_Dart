@@ -4,7 +4,7 @@ class AppSettings {
   bool sound = true, vibration = true, showLegal = true, autoQueen = false, coords = true,
       animateMoves = true, highlightLast = true, guardianChat = true, guardianPuzzles = true, guardianSpin = true, premoves = true, guardianTaunts = true;
   int boardTheme = 6; // Ocean
-  String pieceSet = 'lowpoly3d';
+  String pieceSet = 'cburnett';
   Map<String, dynamic> toJson() => {
         'sound': sound, 'vibration': vibration, 'showLegal': showLegal, 'autoQueen': autoQueen,
         'coords': coords, 'animateMoves': animateMoves, 'highlightLast': highlightLast, 'guardianChat': guardianChat,
@@ -25,7 +25,7 @@ class AppSettings {
     s.guardianTaunts = j['guardianTaunts'] ?? true;
     s.premoves = j['premoves'] ?? true;
     s.boardTheme = j['boardTheme'] ?? 6;
-    s.pieceSet = j['pieceSet'] ?? 'lowpoly3d';
+    s.pieceSet = j['pieceSet'] ?? 'cburnett';
     return s;
   }
 }
