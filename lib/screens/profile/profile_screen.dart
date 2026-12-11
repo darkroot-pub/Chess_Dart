@@ -1,3 +1,4 @@
+import '../admin/admin_games_screen.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
@@ -155,6 +156,14 @@ class ProfileScreen extends StatelessWidget {
                     subtitle: const Text('Download, update or remove the Stockfish engine', style: TextStyle(fontSize: 12, color: C.text2)),
                     trailing: const Icon(Icons.chevron_right, color: C.text2),
                     onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const EngineDownloadScreen())),
+                  ),
+                  const Divider(height: 1, indent: 16, endIndent: 16),
+                  ListTile(
+                    leading: const Icon(Icons.history_edu_outlined, color: C.primary),
+                    title: const Text('All matches', style: TextStyle(fontWeight: FontWeight.w700)),
+                    subtitle: const Text('Every finished online and tournament game: replay, decide, rematch', style: TextStyle(fontSize: 12, color: C.text2)),
+                    trailing: const Icon(Icons.chevron_right, color: C.text2),
+                    onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const AdminGamesScreen())),
                   ),
                   const Divider(height: 1, indent: 16, endIndent: 16),
                   ListTile(

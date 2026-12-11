@@ -10,6 +10,7 @@ import '../../widgets/cards/ui_kit.dart';
 import '../multiplayer/online_game_screen.dart';
 import 'match_chat_screen.dart';
 import 'tournament_format.dart';
+import 'tournament_views.dart';
 
 /// One tournament: registration, live standings, pairings, and the host's controls.
 class TournamentDetailScreen extends StatefulWidget {
@@ -27,12 +28,14 @@ class _TournamentDetailScreenState extends State<TournamentDetailScreen> {
   List<TPairing> pairings = [];
   bool loaded = false, notFound = false, busy = false, _ticking = false;
   String? error;
-  int tab = 0; // 0 standings, 1 rounds, 2 players
+  String tab = 'standings'; // standings | rounds | live | bracket | players
   final List<StreamSubscription<dynamic>> _subs = [];
   Timer? _timer;
 
   String get uid => fb.uid ?? '';
   bool get isHost => t != null && t!.hostId == uid;
+  /// The host of this tournament, or the app admin (can manage every tournament).
+  bool get canManage => isHost || fb.isAdmin;
   bool get joinedMe => players.any((p) => p.id == uid);
 
   @override
@@ -65,7 +68,7 @@ class _TournamentDetailScreenState extends State<TournamentDetailScreen> {
     if (_ticking || tt == null || !tt.running || uid.isEmpty) return;
     _ticking = true;
     try {
-      if (isHost) {
+      if (canManage) {
         await svc.syncFromGames(tt.id, pairings);
       } else {
         for (final p in pairings.where((p) => p.round == tt.currentRound && p.result == null && p.gameId != null && (p.white == uid || p.black == uid))) {
@@ -148,43 +151,88 @@ class _TournamentDetailScreenState extends State<TournamentDetailScreen> {
     );
   }
 
+  Future<void> _replayDraws() async {
+    final tt = t!;
+    final draws = pairings.where((p) => p.round == tt.currentRound && p.result == kDrawResult && !p.isBye).toList();
+    if (draws.isEmpty) return;
+    final ok = await _confirm('Replay drawn games?', '${draws.length} drawn game${draws.length == 1 ? '' : 's'} get a fresh game with swapped colours. The players are notified.', yes: 'Replay');
+    if (ok) {
+      _run(() async {
+        for (final p in draws) {
+          await svc.rematch(tt, p);
+        }
+      }, ok: 'Rematches created');
+    }
+  }
+
+  Future<void> _rematch(TPairing p, {required bool swap}) async {
+    final tt = t!;
+    final ok = await _confirm('Replay this game?', 'A new game is created for ${p.whiteName} and ${p.blackName}${swap ? ' with the colours swapped' : ''}. The current result is cleared and both players get a notification.', yes: 'Rematch');
+    if (ok) _run(() => svc.rematch(tt, p, swapColors: swap), ok: 'Rematch created');
+  }
+
+  void _onBoardTap(TPairing p) {
+    if (canManage) {
+      _pairingMenu(p);
+    } else if (p.gameId != null) {
+      _openGame(p.gameId!);
+    }
+  }
+
   Future<void> _pairingMenu(TPairing p) async {
     final tt = t!;
     final mine = p.white == uid || p.black == uid;
-    final host = isHost;
+    final manage = canManage && !p.isBye && !tt.inRegistration;
+    final blocker = manage ? svc.editBlocker(tt, p.round) : null;
     await showSheet<void>(
       context,
-      Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Text(p.isBye ? '${p.whiteName} (bye)' : '${p.whiteName}  vs  ${p.blackName}', style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w800)),
-        Text('Round ${p.round} · board ${p.board}${p.result != null ? ' · ${p.result}' : ''}', style: const TextStyle(color: C.text2)),
-        const SizedBox(height: 8),
-        if (p.gameId != null)
-          ListTile(
-            leading: const Icon(Icons.visibility_outlined),
-            title: Text(mine && p.result == null ? 'Open my game' : 'Watch the game'),
-            onTap: () { Navigator.pop(context); _openGame(p.gameId!); },
-          ),
-        if (host && !p.isBye && !tt.finished && !tt.cancelled) ...[
-          const Divider(),
-          const Padding(padding: EdgeInsets.only(bottom: 4), child: Text('Set result (host)', style: TextStyle(fontWeight: FontWeight.w800))),
-          for (final r in const [(kWhiteWin, 'White wins'), (kBlackWin, 'Black wins'), (kDrawResult, 'Draw')])
+      SingleChildScrollView(
+        child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Text(p.isBye ? '${p.whiteName} (bye)' : '${p.whiteName}  vs  ${p.blackName}', style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w800)),
+          Text('${roundLabel(tt.format, p.round, tt.rounds)} · board ${p.board}${p.result != null ? ' · ${p.result}' : ''}', style: const TextStyle(color: C.text2)),
+          const SizedBox(height: 8),
+          if (p.gameId != null)
+            ListTile(
+              leading: const Icon(Icons.visibility_outlined),
+              title: Text(mine && p.result == null ? 'Open my game' : 'Watch the game'),
+              onTap: () { Navigator.pop(context); _openGame(p.gameId!); },
+            ),
+          for (var i = 0; i < p.prevGames.length; i++)
             ListTile(
               dense: true,
-              leading: Icon(p.result == r.$1 ? Icons.radio_button_checked : Icons.radio_button_off, color: C.primary),
-              title: Text('${r.$2}  (${r.$1})'),
-              onTap: () { Navigator.pop(context); _run(() => svc.setResult(tt.id, p.id, r.$1)); },
+              leading: const Icon(Icons.history),
+              title: Text('Earlier game ${i + 1} (replayed)'),
+              onTap: () { Navigator.pop(context); _openGame(p.prevGames[i]); },
             ),
-          if (p.result != null)
-            ListTile(dense: true, leading: const Icon(Icons.backspace_outlined, color: C.error), title: const Text('Clear result'), onTap: () { Navigator.pop(context); _run(() => svc.setResult(tt.id, p.id, null)); }),
-        ],
-        if (!host && mine && !p.isBye && p.result != null && !p.disputed && p.reportedBy != uid)
-          ListTile(
-            leading: const Icon(Icons.flag_outlined, color: C.error),
-            title: const Text('Dispute this result'),
-            subtitle: const Text('The host will see a warning and can correct it.'),
-            onTap: () { Navigator.pop(context); _run(() => svc.dispute(tt.id, p), ok: 'Dispute sent to the host'); },
-          ),
-      ]),
+          if (manage) ...[
+            const Divider(),
+            const Padding(padding: EdgeInsets.only(bottom: 4), child: Text('Decide (host / admin)', style: TextStyle(fontWeight: FontWeight.w800))),
+            if (blocker != null)
+              Padding(padding: const EdgeInsets.only(bottom: 8), child: Text(blocker, style: const TextStyle(color: C.warning, fontWeight: FontWeight.w700, fontSize: 12.5)))
+            else ...[
+              for (final r in const [(kWhiteWin, 'White wins'), (kBlackWin, 'Black wins'), (kDrawResult, 'Draw')])
+                ListTile(
+                  dense: true,
+                  leading: Icon(p.result == r.$1 ? Icons.radio_button_checked : Icons.radio_button_off, color: C.primary),
+                  title: Text('${r.$2}  (${r.$1})'),
+                  onTap: () { Navigator.pop(context); _run(() => svc.decide(tt, p, r.$1)); },
+                ),
+              if (p.result != null)
+                ListTile(dense: true, leading: const Icon(Icons.backspace_outlined, color: C.error), title: const Text('Clear result'), onTap: () { Navigator.pop(context); _run(() => svc.decide(tt, p, null)); }),
+              const Divider(),
+              ListTile(dense: true, leading: const Icon(Icons.replay, color: C.primary), title: const Text('Rematch (swap colours)'), subtitle: const Text('New game, result cleared, players notified'), onTap: () { Navigator.pop(context); _rematch(p, swap: true); }),
+              ListTile(dense: true, leading: const Icon(Icons.replay, color: C.primary), title: const Text('Rematch (same colours)'), onTap: () { Navigator.pop(context); _rematch(p, swap: false); }),
+            ],
+          ],
+          if (!canManage && mine && !p.isBye && p.result != null && !p.disputed && p.reportedBy != uid)
+            ListTile(
+              leading: const Icon(Icons.flag_outlined, color: C.error),
+              title: const Text('Dispute this result'),
+              subtitle: const Text('The host will see a warning and can correct it.'),
+              onTap: () { Navigator.pop(context); _run(() => svc.dispute(tt.id, p), ok: 'Dispute sent to the host'); },
+            ),
+        ]),
+      ),
     );
   }
 
@@ -292,7 +340,8 @@ class _TournamentDetailScreenState extends State<TournamentDetailScreen> {
           Text('Round ${tt.currentRound} of ${tt.rounds}: $done/${cur.length} games decided', style: const TextStyle(color: C.text2)),
           if (tt.format == TFormat.knockout && cur.any((g) => g.result == kDrawResult))
             const Padding(padding: EdgeInsets.only(top: 4), child: Text('A knockout game ended in a draw: tap it and set the winner.', style: TextStyle(color: C.warning, fontWeight: FontWeight.w700, fontSize: 12.5))),
-          if (cur.any((g) => false)) const SizedBox.shrink(),
+          if (tt.format == TFormat.knockout && cur.any((g) => g.result == kDrawResult))
+            Padding(padding: const EdgeInsets.only(top: 6), child: OutlinedButton.icon(onPressed: busy ? null : _replayDraws, icon: const Icon(Icons.replay), label: const Text('Replay drawn games (new colours)'))),
           if (pairings.any((p) => p.disputed))
             const Padding(padding: EdgeInsets.only(top: 4), child: Text('A player disputed a result. Tap the flagged game to correct it.', style: TextStyle(color: C.error, fontWeight: FontWeight.w700, fontSize: 12.5))),
           const SizedBox(height: 8),
@@ -337,11 +386,11 @@ class _TournamentDetailScreenState extends State<TournamentDetailScreen> {
     ]);
   }
 
-  Widget _pairingTile(TPairing p) {
-    final res = p.isBye ? 'BYE' : (p.result == null ? (p.gameId != null ? 'Playing' : '-') : (p.result == kDrawResult ? '½ - ½' : (p.result == kWhiteWin ? '1 - 0' : '0 - 1')));
+  Widget _pairingTile(TPairing p, {bool projected = false}) {
+    final res = projected && !p.isBye ? 'Upcoming' : resultText(p);
     final mine = p.white == uid || p.black == uid;
     return AppCard(
-      onTap: () => _pairingMenu(p),
+      onTap: projected ? null : () => _pairingMenu(p),
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
       child: Row(children: [
         SizedBox(width: 26, child: Text('${p.board}', style: const TextStyle(color: C.text2, fontWeight: FontWeight.w800))),
@@ -356,17 +405,40 @@ class _TournamentDetailScreenState extends State<TournamentDetailScreen> {
     );
   }
 
+  Widget _roundHeader(Tournament tt, int r, int total, List<TPairing>? list) {
+    final decided = list == null ? 0 : list.where((g) => g.isBye || g.result != null).length;
+    final all = list?.length ?? 0;
+    final done = list != null && roundComplete(tt.format, list.map((g) => g.rec).toList());
+    final live = tt.running && r == tt.currentRound && !done;
+    final chip = list == null ? StatusChip('Upcoming', C.text2) : (done ? StatusChip('Completed', C.success) : (live ? StatusChip('Live · $decided/$all', C.warning) : StatusChip('$decided/$all decided', C.text2)));
+    return SectionTitle(roundLabel(tt.format, r, total), trailing: chip);
+  }
+
+  List<Widget> _roundBody(Tournament tt, int r, List<TPairing>? list) {
+    if (list != null) return [for (final p in list) _pairingTile(p)];
+    final refs = players.map((p) => p.ref).toList();
+    if (tt.format == TFormat.roundRobin && refs.length >= 2) {
+      final names = {for (final p in players) p.id: p.name};
+      final recs = pairingsFor(TFormat.roundRobin, refs, const [], r) ?? const <PairingRec>[];
+      return [for (final g in recs) _pairingTile(TPairing('proj_${g.round}_${g.board}', g, names[g.white] ?? '?', g.black == null ? null : (names[g.black!] ?? '?'), null, null, false), projected: true)];
+    }
+    final text = tt.format == TFormat.knockout
+        ? 'The winners of the previous round play here. See the Bracket tab.'
+        : 'Pairings are made from the standings when round ${r - 1} is complete.';
+    return [Padding(padding: const EdgeInsets.fromLTRB(4, 0, 4, 12), child: Text(text, style: const TextStyle(color: C.text2)))];
+  }
+
   Widget _rounds(Tournament tt) {
-    if (pairings.isEmpty) return const Padding(padding: EdgeInsets.all(16), child: Text('Pairings appear when the host starts the tournament.', style: TextStyle(color: C.text2)));
+    final total = (tt.running || tt.finished) ? tt.rounds : totalRounds(tt.format, players.length, tt.rounds);
+    if (total < 1) return const Padding(padding: EdgeInsets.all(16), child: Text('The rounds appear when at least 2 players have joined.', style: TextStyle(color: C.text2)));
     final byRound = <int, List<TPairing>>{};
     for (final p in pairings) {
       byRound.putIfAbsent(p.round, () => []).add(p);
     }
-    final keys = byRound.keys.toList()..sort((a, b) => b.compareTo(a));
     return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-      for (final r in keys) ...[
-        SectionTitle('Round $r'),
-        for (final p in byRound[r]!) _pairingTile(p),
+      for (var r = 1; r <= total; r++) ...[
+        _roundHeader(tt, r, total, byRound[r]),
+        ..._roundBody(tt, r, byRound[r]),
       ],
     ]);
   }
@@ -382,12 +454,20 @@ class _TournamentDetailScreenState extends State<TournamentDetailScreen> {
             const SizedBox(width: 10),
             Expanded(child: Text('${p.name}${p.id == tt.hostId ? ' · host' : ''}', style: const TextStyle(fontWeight: FontWeight.w700))),
             Text('${p.rating}', style: const TextStyle(fontWeight: FontWeight.w800)),
-            if (isHost && tt.inRegistration && p.id != uid)
+            if (canManage && tt.inRegistration && p.id != uid)
               IconButton(visualDensity: VisualDensity.compact, icon: const Icon(Icons.person_remove_outlined, color: C.error), tooltip: 'Remove', onPressed: busy ? null : () => _run(() => svc.kick(tt, p.id))),
           ]),
         ),
     ]);
   }
+
+  List<(String, String)> _tabList(Tournament tt) => [
+        ('standings', 'Standings'),
+        ('rounds', 'Rounds'),
+        ('live', 'Live boards'),
+        if (tt.format == TFormat.knockout) ('bracket', 'Bracket'),
+        ('players', 'Players'),
+      ];
 
   @override
   Widget build(BuildContext context) {
@@ -404,17 +484,22 @@ class _TournamentDetailScreenState extends State<TournamentDetailScreen> {
           const SizedBox(height: 12),
           if (error != null) Padding(padding: const EdgeInsets.only(bottom: 8), child: Text(error!, style: const TextStyle(color: C.error))),
           _myAction(tt),
-          if (isHost) _hostPanel(tt),
+          if (canManage) _hostPanel(tt),
           const SizedBox(height: 4),
-          SegmentedButton<int>(
-            segments: const [ButtonSegment(value: 0, label: Text('Standings')), ButtonSegment(value: 1, label: Text('Rounds')), ButtonSegment(value: 2, label: Text('Players'))],
-            selected: {tab},
-            onSelectionChanged: (v) => setState(() => tab = v.first),
+          if (tt.finished) PodiumCard(t: tt, standings: computeStandings(players.map((p) => p.ref).toList(), _recs).take(3).toList(), avatars: {for (final p in players) p.id: p.avatarUrl}),
+          SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            child: Row(children: [
+              for (final x in _tabList(tt))
+                Padding(padding: const EdgeInsets.only(right: 8), child: ChoiceChip(label: Text(x.$2), selected: tab == x.$1, onSelected: (_) => setState(() => tab = x.$1))),
+            ]),
           ),
           const SizedBox(height: 10),
-          if (tab == 0) _standings(tt),
-          if (tab == 1) _rounds(tt),
-          if (tab == 2) _players(tt),
+          if (tab == 'standings') _standings(tt),
+          if (tab == 'rounds') _rounds(tt),
+          if (tab == 'live') LiveMatchesView(t: tt, pairings: pairings, uid: uid, onOpen: _onBoardTap),
+          if (tab == 'bracket' && tt.format == TFormat.knockout) BracketView(t: tt, pairings: pairings, players: players, uid: uid, onTap: _onBoardTap),
+          if (tab == 'players') _players(tt),
           // Chat for everyone: participants and viewers (signed-in only).
           const SizedBox(height: 14),
           ChatPanel(collectionPath: 'tournaments/${widget.tournamentId}', isParticipant: joinedMe || isHost),

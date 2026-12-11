@@ -9,7 +9,11 @@ import '../screens/home/home_screen.dart';
 import '../screens/profile/profile_screen.dart';
 import '../screens/puzzles/puzzles_screen.dart';
 import '../screens/splash/splash_screen.dart';
+import '../screens/multiplayer/online_game_screen.dart';
+import '../screens/tournament/tournament_detail_screen.dart';
 import '../screens/tournament/tournaments_screen.dart';
+import '../services/notification_service.dart';
+import '../services/tournament_service/tournament_watcher.dart';
 
 class DarkChessApp extends StatelessWidget {
   const DarkChessApp({super.key});
@@ -33,6 +37,34 @@ class MainShell extends StatefulWidget {
 
 class _MainShellState extends State<MainShell> {
   int tab = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    _setupNotifications();
+  }
+
+  /// Notifications for tournaments: asks for permission once, listens to the tournaments you joined and opens the
+  /// right screen when a notification is tapped.
+  Future<void> _setupNotifications() async {
+    final ns = NotificationService.instance;
+    ns.onTap = _openPayload;
+    await ns.init();
+    await TournamentWatcher.instance.start();
+    final launch = await ns.launchPayload();
+    if (launch != null) _openPayload(launch);
+  }
+
+  void _openPayload(String p) {
+    final nav = navKey.currentState;
+    if (nav == null) return;
+    if (p.startsWith('t:')) {
+      nav.push(MaterialPageRoute(builder: (_) => TournamentDetailScreen(tournamentId: p.substring(2))));
+    } else if (p.startsWith('g:')) {
+      nav.push(MaterialPageRoute(builder: (_) => OnlineGameScreen(gameId: p.substring(2))));
+    }
+  }
+
   static const _items = [
     (Icons.home_outlined, Icons.home_rounded, 'Home'),
     (Icons.sports_esports_outlined, Icons.sports_esports_rounded, 'Play'),

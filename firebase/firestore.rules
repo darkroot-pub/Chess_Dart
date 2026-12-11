@@ -106,8 +106,13 @@ service cloud.firestore {
     }
 
     // ------------------------------------------------------------------ tournaments
+    // The app administrator (same account as FirebaseService.adminEmail): may manage ANY tournament.
+    function isAdmin() {
+      return signedIn() && request.auth.token.email == 'davidstha900@gmail.com' && request.auth.token.email_verified == true;
+    }
+
     function isHost(tid) {
-      return signedIn() && get(tournamentPath(tid)).data.hostId == request.auth.uid;
+      return signedIn() && (isAdmin() || get(tournamentPath(tid)).data.hostId == request.auth.uid);
     }
 
     function validNewTournament(tid, d) {
@@ -137,8 +142,12 @@ service cloud.firestore {
       allow create: if signedIn() && validNewTournament(tid, request.resource.data);
 
       allow update: if signedIn() && (
+        // app admin: may correct any tournament, even a finished one (winner recalculation after a changed result)
+        (isAdmin()
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'currentRound', 'rounds', 'winnerId', 'winnerName', 'startedAt', 'finishedAt'])
+          && request.resource.data.status in ['registration', 'running', 'finished', 'cancelled'])
         // host: lifecycle fields only
-        (resource.data.hostId == request.auth.uid
+        || (resource.data.hostId == request.auth.uid
           && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'currentRound', 'rounds', 'playerCount', 'winnerId', 'winnerName', 'startedAt', 'finishedAt'])
           && request.resource.data.status in ['registration', 'running', 'finished', 'cancelled']
           && request.resource.data.currentRound >= resource.data.currentRound

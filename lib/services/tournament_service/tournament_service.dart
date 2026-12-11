@@ -4,6 +4,7 @@ import 'package:firebase_core/firebase_core.dart' show FirebaseException;
 import '../multiplayer_service/firebase_service.dart';
 import '../multiplayer_service/game_service.dart';
 import 'tournament_logic.dart';
+import 'tournament_watcher.dart';
 
 export 'tournament_logic.dart';
 
@@ -76,7 +77,8 @@ class TPairing {
   final String? blackName, gameId, reportedBy;
   final bool disputed;
   final PairingRec rec;
-  const TPairing(this.id, this.rec, this.whiteName, this.blackName, this.gameId, this.reportedBy, this.disputed);
+  final List<String> prevGames;
+  const TPairing(this.id, this.rec, this.whiteName, this.blackName, this.gameId, this.reportedBy, this.disputed, {this.prevGames = const []});
 
   int get round => rec.round;
   int get board => rec.board;
@@ -91,8 +93,10 @@ class TPairing {
       round: _int(m['round']), board: _int(m['board']), white: '${m['white']}',
       black: m['black'] as String?, result: m['result'] as String?,
     );
+    final prev = m['prevGames'];
     return TPairing(d.id, rec, '${m['whiteName'] ?? '?'}', m['blackName'] as String?, m['gameId'] as String?,
-        m['reportedBy'] as String?, m['disputed'] == true);
+        m['reportedBy'] as String?, m['disputed'] == true,
+        prevGames: prev is List ? prev.map((e) => '$e').toList() : const <String>[]);
   }
 }
 
@@ -154,6 +158,14 @@ class TournamentService {
           });
         return l;
       });
+
+  /// Pairings of a single round (used by the notification watcher: one cheap query per running tournament).
+  Stream<List<TPairing>> watchRound(String id, int round) => _col
+      .doc(id)
+      .collection('pairings')
+      .where('round', isEqualTo: round)
+      .snapshots()
+      .map((s) => s.docs.map(TPairing.fromDoc).toList());
 
   Future<Tournament?> find(String code) async {
     final d = await _col.doc(code.trim().toUpperCase()).get();
@@ -237,6 +249,7 @@ class TournamentService {
       if (e.code == 'permission-denied') throw 'Could not join (the tournament may be full, already started, or you already joined).';
       rethrow;
     }
+    TournamentWatcher.instance.refresh();
   }
 
   Future<void> leave(Tournament t) async {
@@ -246,6 +259,7 @@ class TournamentService {
     batch.update(_col.doc(t.id), {'playerCount': FieldValue.increment(-1)});
     batch.delete(db.collection('users').doc(uid).collection('joined').doc(t.id));
     await batch.commit();
+    TournamentWatcher.instance.refresh();
   }
 
   /// Host removes a player before the start.
@@ -272,7 +286,7 @@ class TournamentService {
   List<PairingRec> _recs(List<TPairing> l) => l.map((p) => p.rec).toList();
 
   Future<void> _writeRound(Tournament t, List<PairingRec> pairs, List<TPlayer> players) async {
-    final hostState = await _games.ensureTournamentHost(t.id);
+    final hostState = _isAdmin ? 'admin' : await _games.ensureTournamentHost(t.id);
     if (hostState.startsWith('owned') || hostState.startsWith('check')) throw 'Tournament host record: $hostState';
     final names = {for (final p in players) p.id: p.name};
     final docs = await Future.wait(pairs.map((g) async {
@@ -341,7 +355,7 @@ class TournamentService {
 
   /// Host: sets or corrects the result of one game (forfeits, drawn knockout games, disputes). null clears it.
   Future<void> setResult(String tid, String pairingDocId, String? result) =>
-      _col.doc(tid).collection('pairings').doc(pairingDocId).update({'result': result, 'reportedBy': result == null ? null : 'host', 'disputed': false});
+      _col.doc(tid).collection('pairings').doc(pairingDocId).update({'result': result, 'reportedBy': result == null ? null : (_isAdmin ? 'admin' : 'host'), 'disputed': false});
 
   /// Host: copies the outcome of every finished game into its pairing (covers players whose app closed too early).
   Future<int> syncFromGames(String tid, List<TPairing> pairings) async {
@@ -394,4 +408,119 @@ class TournamentService {
   /// A player disagrees with the recorded result; the host will see the flag.
   Future<void> dispute(String tid, TPairing p) =>
       _col.doc(tid).collection('pairings').doc(p.id).update({'disputed': true});
+
+  // ------------------------------------------------------------------ admin / host: decide, rematch
+  bool get _isAdmin => fb.isAdmin;
+
+  /// Whether the result of a game of [round] may still be changed or replayed without breaking the later rounds.
+  /// Round robin pairings never depend on results; Swiss and knockout pairings do, so only the current round
+  /// (or the last round of a finished tournament, admin only) can change there.
+  String? editBlocker(Tournament t, int round) {
+    if (t.cancelled) return 'This tournament was cancelled.';
+    if (t.inRegistration) return 'The tournament has not started yet.';
+    if (t.finished && !_isAdmin) return 'Only the admin can change a finished tournament.';
+    // Only a knockout bracket is built from earlier winners; Swiss and round robin pairings stay as they are.
+    if (t.format != TFormat.knockout) return null;
+    final limit = t.finished ? t.rounds : t.currentRound;
+    if (round != limit) {
+      return 'Round $round is closed: the next round was already drawn from its winners. Only round $limit can be changed.';
+    }
+    return null;
+  }
+
+  /// Sets the result of the pairing that played [gameId] (admin decisions on a game also fix its tournament entry).
+  Future<void> setResultForGame(String tid, String gameId, String? result) async {
+    final q = await _col.doc(tid).collection('pairings').where('gameId', isEqualTo: gameId).limit(1).get();
+    if (q.docs.isEmpty) return;
+    await q.docs.first.reference.update({'result': result, 'reportedBy': result == null ? null : (_isAdmin ? 'admin' : 'host'), 'disputed': false});
+  }
+
+  /// Plays a decided (or disputed) game again: a brand-new game with the same two players is created and the
+  /// pairing points at it with its result cleared. Colours are swapped by default. Players are notified by their app.
+  Future<void> rematch(Tournament t, TPairing p, {bool swapColors = true}) async {
+    if (p.isBye || p.black == null) throw 'A bye cannot be replayed.';
+    final blocker = editBlocker(t, p.round);
+    if (blocker != null) throw blocker;
+    if (!_isAdmin) {
+      final hostState = await _games.ensureTournamentHost(t.id);
+      if (hostState.startsWith('owned') || hostState.startsWith('check')) throw 'Tournament host record: $hostState';
+    }
+    final white = swapColors ? p.black! : p.white;
+    final black = swapColors ? p.white : p.black!;
+    final whiteName = swapColors ? (p.blackName ?? '?') : p.whiteName;
+    final blackName = swapColors ? p.whiteName : (p.blackName ?? '?');
+    final gid = await _step('Create rematch game (Realtime DB)', () => _games.createTournamentGame(
+        tid: t.id, white: white, black: black, minutes: t.minutes, incSec: t.incSec, rematchOf: p.gameId));
+    await _step('Update pairing (Firestore)', () => _col.doc(t.id).collection('pairings').doc(p.id).update({
+          'gameId': gid,
+          'white': white,
+          'black': black,
+          'whiteName': whiteName,
+          'blackName': blackName,
+          'result': null,
+          'reportedBy': null,
+          'disputed': false,
+          if (p.gameId != null) 'prevGames': FieldValue.arrayUnion([p.gameId]),
+          'rematches': FieldValue.increment(1),
+        }));
+    if (_isAdmin && p.gameId != null) {
+      try { await _games.adminLinkRematch(p.gameId!, gid); } catch (_) {}
+    }
+    if (t.finished) await recalcWinner(t);
+  }
+
+  /// Admin: after a result of a finished tournament changed, store the right winner again (reads fresh data).
+  Future<void> recalcWinner(Tournament t) async {
+    if (!_isAdmin || !t.finished) return;
+    final players = await _playersOnce(t.id);
+    final all = await _pairingsOnce(t.id);
+    final st = computeStandings(players.map((p) => p.ref).toList(), _recs(all));
+    final top = st.isEmpty ? null : st.first;
+    await _col.doc(t.id).update({'winnerId': top?.id, 'winnerName': top?.name});
+  }
+
+  /// Host/admin decides the outcome of a pairing (null clears it). Knockout rounds that were already drawn stay locked.
+  Future<void> decide(Tournament t, TPairing p, String? result) async {
+    final blocker = editBlocker(t, p.round);
+    if (blocker != null) throw blocker;
+    await setResult(t.id, p.id, result);
+    if (t.finished) await recalcWinner(t);
+  }
+
+  Future<List<TPlayer>> _playersOnce(String id) async => (await _col.doc(id).collection('players').get()).docs.map(TPlayer.fromDoc).toList();
+  Future<List<TPairing>> _pairingsOnce(String id) async => (await _col.doc(id).collection('pairings').get()).docs.map(TPairing.fromDoc).toList();
+
+  /// Every game a pairing has had (the current one last), for the "previous games" list after rematches.
+  Future<List<String>> previousGames(String tid, String pairingId) async {
+    final d = await _col.doc(tid).collection('pairings').doc(pairingId).get();
+    final v = d.data()?['prevGames'];
+    return v is List ? v.map((e) => '$e').toList() : <String>[];
+  }
+
+  /// The pairing that currently points at [gameId] (null when the game was replaced by a rematch or is not a tournament game).
+  Future<TPairing?> pairingOfGame(String tid, String gameId) async {
+    final q = await _col.doc(tid).collection('pairings').where('gameId', isEqualTo: gameId).limit(1).get();
+    return q.docs.isEmpty ? null : TPairing.fromDoc(q.docs.first);
+  }
+
+  /// Admin: forces the result of a finished (or running) game. For a tournament game the tournament entry is updated
+  /// too, and the winner is recalculated when the tournament already finished.
+  Future<void> adminDecideGame(OnlineGame g, String result) async {
+    final tid = g.tid;
+    Tournament? t;
+    TPairing? p;
+    if (tid != null) {
+      t = await find(tid);
+      p = t == null ? null : await pairingOfGame(tid, g.id);
+      if (t != null && p != null) {
+        final blocker = editBlocker(t, p.round);
+        if (blocker != null) throw blocker;
+      }
+    }
+    await _games.adminDecide(g.id, result);
+    if (t != null && p != null) {
+      await setResult(t.id, p.id, result);
+      if (t.finished) await recalcWinner(t);
+    }
+  }
 }

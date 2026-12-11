@@ -8,14 +8,15 @@ import 'realtime_service.dart';
 /// Snapshot of a live game stored at `games/{id}` in the Realtime Database.
 class OnlineGame {
   final String id, creator, white, status, turn;
-  final String? black, result, reason, drawOfferBy, tid, flagReason, flagBy;
-  final int minutes, incMs, n, wMs, bMs, lastMoveAt;
+  final String? black, result, reason, drawOfferBy, tid, flagReason, flagBy, decidedBy, rematchOf, rematchTo;
+  final int minutes, incMs, n, wMs, bMs, lastMoveAt, createdAt;
   final List<String> moves;
   const OnlineGame({
     required this.id, required this.creator, required this.white, required this.status, required this.turn,
     required this.minutes, required this.incMs, required this.n, required this.wMs, required this.bMs,
     required this.lastMoveAt, required this.moves,
     this.black, this.result, this.reason, this.drawOfferBy, this.tid, this.flagReason, this.flagBy,
+    this.decidedBy, this.rematchOf, this.rematchTo, this.createdAt = 0,
   });
 
   bool get waiting => status == 'waiting';
@@ -53,6 +54,10 @@ class OnlineGame {
       tid: str('tid'),
       flagReason: flag == null ? null : '${flag['reason'] ?? ''}',
       flagBy: flag == null ? null : '${flag['by'] ?? ''}',
+      decidedBy: str('decidedBy'),
+      rematchOf: str('rematchOf'),
+      rematchTo: str('rematchTo'),
+      createdAt: i('createdAt'),
     );
   }
 }
@@ -230,7 +235,7 @@ class GameService {
   }
 
   /// Called by a tournament host. The rules check that the caller hosts tournament [tid].
-  Future<String> createTournamentGame({required String tid, required String white, required String black, required int minutes, required int incSec}) async {
+  Future<String> createTournamentGame({required String tid, required String white, required String black, required int minutes, required int incSec, String? rematchOf}) async {
     final ref = db.ref('games').push();
     await ref.set({
       ..._newGame(minutes: minutes, incSec: incSec),
@@ -238,6 +243,7 @@ class GameService {
       'white': white,
       'black': black,
       'tid': tid,
+      if (rematchOf != null) 'rematchOf': rematchOf,
       'startedAt': ServerValue.timestamp,
     });
     return ref.key!;
@@ -330,6 +336,27 @@ class GameService {
   Future<void> flag(String id, String reason) =>
       _g(id).child('flag').set({'by': uid, 'reason': reason.length > 200 ? reason.substring(0, 200) : reason});
 
+  // ------------------------------------------------------------------ admin (rules allow only the admin account)
+  /// Newest finished games of every kind (tournament, quick match, rooms, challenges). Admin only.
+  Future<List<OnlineGame>> adminFinishedGames({int limit = 150}) async {
+    final snap = await db.ref('games').orderByChild('status').equalTo('finished').limitToLast(limit).get();
+    final out = <OnlineGame>[];
+    for (final c in snap.children) {
+      final g = OnlineGame.fromSnapshot(c);
+      if (g != null) out.add(g);
+    }
+    out.sort((a, b) => b.lastMoveAt.compareTo(a.lastMoveAt));
+    return out;
+  }
+
+  /// Admin: forces the outcome of a game ('1-0', '0-1' or '1/2-1/2'). The game becomes finished with reason "admin".
+  Future<void> adminDecide(String gameId, String result) => _g(gameId).update({
+        'status': 'finished', 'reason': 'admin', 'result': result, 'decidedBy': uid, 'drawOfferBy': null,
+      });
+
+  /// Admin: remembers which game replaced this one after a rematch.
+  Future<void> adminLinkRematch(String oldId, String newId) => _g(oldId).update({'rematchTo': newId});
+
   static String reasonText(String? r) {
     switch (r) {
       case 'checkmate': return 'Checkmate';
@@ -340,6 +367,7 @@ class GameService {
       case 'resignation': return 'Resignation';
       case 'timeout': return 'Timeout';
       case 'agreement': return 'Draw agreed';
+      case 'admin': return 'Decided by admin';
       default: return r ?? '';
     }
   }

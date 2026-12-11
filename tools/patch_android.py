@@ -34,6 +34,23 @@ if "overrideLibrary" not in xml:
         xml,
         count=1,
     )
+# Local notifications (tournament / match alerts): permissions + the plugin's alarm receivers.
+for perm in ("android.permission.POST_NOTIFICATIONS", "android.permission.RECEIVE_BOOT_COMPLETED", "android.permission.VIBRATE"):
+    if perm not in xml:
+        xml = re.sub(r"(<manifest\b[^>]*>)", r'\1\n    <uses-permission android:name="%s"/>' % perm, xml, count=1)
+if "ScheduledNotificationReceiver" not in xml:
+    receivers = (
+        '    <receiver android:exported="false" android:name="com.dexterous.flutterlocalnotifications.ScheduledNotificationReceiver" />\n'
+        '    <receiver android:exported="false" android:name="com.dexterous.flutterlocalnotifications.ScheduledNotificationBootReceiver">\n'
+        '      <intent-filter>\n'
+        '        <action android:name="android.intent.action.BOOT_COMPLETED"/>\n'
+        '        <action android:name="android.intent.action.MY_PACKAGE_REPLACED"/>\n'
+        '        <action android:name="android.intent.action.QUICKBOOT_POWERON"/>\n'
+        '        <action android:name="com.htc.intent.action.QUICKBOOT_POWERON"/>\n'
+        '      </intent-filter>\n'
+        '    </receiver>\n'
+    )
+    xml = xml.replace("</application>", receivers + "  </application>", 1)
 xml = re.sub(r'android:label="[^"]*"', 'android:label="DarkChess"', xml, count=1)
 manifest.write_text(xml, encoding="utf-8")
 
@@ -120,6 +137,17 @@ if 'lib/x86_64/**' not in g:
     else:
         packaging = "    packagingOptions {\n        jniLibs {\n            excludes = ['lib/x86_64/**']\n        }\n    }\n"
     g = g.replace('    buildTypes {', packaging + '    buildTypes {', 1)
+
+# flutter_local_notifications needs core library desugaring (java.time on old Android versions).
+if 'coreLibraryDesugaring' not in g:
+    if gradle == kts:
+        if 'isCoreLibraryDesugaringEnabled' not in g:
+            g = re.sub(r'(compileOptions\s*\{)', r'\1\n        isCoreLibraryDesugaringEnabled = true', g, count=1)
+        g += '\ndependencies {\n    coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.4")\n}\n'
+    else:
+        if 'coreLibraryDesugaringEnabled' not in g:
+            g = re.sub(r'(compileOptions\s*\{)', r'\1\n        coreLibraryDesugaringEnabled true', g, count=1)
+        g += "\ndependencies {\n    coreLibraryDesugaring 'com.android.tools:desugar_jdk_libs:2.1.4'\n}\n"
 
 gradle.write_text(g, encoding="utf-8")
 

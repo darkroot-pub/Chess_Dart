@@ -90,3 +90,24 @@ can be enforced:
 * Only Android is configured (`flutterfire configure` adds iOS/web).
 * Please run `flutter pub get && flutter analyze && flutter test` once: this code was written without a Flutter SDK
   available, so it has not been compiled yet. Test a game on two devices/emulators after deploying the rules.
+
+
+## 5. Tournament upgrade: notifications, rounds, live boards, admin tools
+
+**Redeploy the rules** (both changed): `firebase deploy --only firestore:rules,database`
+
+* **Admin** is the account in `FirebaseService.adminEmail` (it must be a verified Google account). The rules now trust
+  that e-mail: the admin can manage any tournament, read the finished games list and force a result. Nothing to create
+  in the console.
+* **Rounds tab** shows every round (completed, live, upcoming). Round robin shows the whole schedule from the start;
+  knockout has a **Bracket** tab (quarter-finals, semi-finals, final, champion); Swiss shows rounds as they are drawn.
+* **Live boards tab**: mini boards (vector pieces) of every game of a round, updating in real time. Tap one to watch.
+* **Host / admin**: tap any game to decide White / Black / Draw, or **rematch** it (new game, result cleared, both players
+  notified). Knockout rounds that were already drawn from a result stay locked. A finished tournament can only be
+  corrected by the admin (the winner is recalculated).
+* **Admin > Profile > All matches**: every finished online game (tournament + quick match + rooms + challenges) with
+  replay, decide and rematch. Games against the computer or on one device exist only on that phone.
+* **Notifications** (local, no server): a reminder 10 minutes before and at the tournament start time (works when the
+  app is closed), plus "tournament started", "round N started" and "your match is ready / replayed" while the app is
+  running (also in the background). A fully closed app cannot be woken by the host's Start button without Firebase Cloud
+  Functions (paid Blaze plan). Android 13+ asks for notification permission on first launch.
