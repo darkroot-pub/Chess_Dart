@@ -18,6 +18,7 @@ import '../../widgets/cards/common.dart';
 import '../../widgets/chessboard/chess_board.dart';
 import '../review/review_screen.dart';
 import '../settings/settings_screen.dart';
+import '../../widgets/chessboard/move_review_viewer.dart';
 
 /// Live online game on the Realtime Database (`games/{id}`).
 ///
@@ -53,6 +54,22 @@ class _OnlineGameScreenState extends State<OnlineGameScreen> {
   List<int>? premove; // queued pre-move [from, to], played automatically when the opponent has moved
   List<int>? _hintArrow; // admin-only live hint arrow
   String? _hintText; // admin-only live hint/analysis result line
+
+  void _openReview() {
+    final app = context.read<AppState>();
+    final san = cg.sanList.take(moves.length).toList();
+    Navigator.of(context).push(MaterialPageRoute(
+      builder: (_) => _ReviewMovesScreen(
+        title: 'All moves · ${san.length} plies',
+        startFen: ChessGame.startFen,
+        ucis: List<String>.of(moves),
+        sans: san,
+        pieceSet: app.settings.pieceSet,
+        theme: app.boardTheme,
+        flipped: flipped,
+      ),
+    ));
+  }
   bool _finishedSeen = false, _sawLive = false, _recorded = false, _cleaned = false, _flagged = false, _resultShown = false;
   int _serverN = -1, _verifiedN = -1;
   DateTime _lastTimeoutTry = DateTime.fromMillisecondsSinceEpoch(0);
@@ -696,6 +713,10 @@ class _OnlineGameScreenState extends State<OnlineGameScreen> {
                   TextButton.icon(onPressed: gm.active && player && !drawSent && gm.n >= 2 ? () => _confirm('Offer a draw?', 'Your opponent can accept or decline.', () => gs.offerDraw(gm)) : null, icon: const Icon(Icons.handshake_outlined), label: const Text('Draw')),
                   TextButton.icon(onPressed: () => setState(() => flipped = !flipped), icon: const Icon(Icons.swap_vert), label: const Text('Flip')),
                 ]),
+                if (gm.n > 0)
+                  Row(children: [
+                    Expanded(child: TextButton.icon(onPressed: _openReview, icon: const Icon(Icons.history), label: const Text('Review moves'))),
+                  ]),
                 if (fb.isAdmin && gm.active && player)
                   Row(mainAxisAlignment: MainAxisAlignment.spaceAround, children: [
                     TextButton.icon(onPressed: _adminHint, icon: const Icon(Icons.lightbulb_outline, color: C.primary), label: const Text('Admin Hint')),
@@ -709,4 +730,47 @@ class _OnlineGameScreenState extends State<OnlineGameScreen> {
       ),
     );
   }
+}
+
+/// Chess.com-style move history for one match: rewind the real board, browse
+/// every move. Used for live and finished games; anyone can open it.
+class _ReviewMovesScreen extends StatelessWidget {
+  final String title;
+  final String startFen;
+  final List<String> ucis;
+  final List<String> sans;
+  final String pieceSet;
+  final BoardTheme theme;
+  final bool flipped;
+  const _ReviewMovesScreen({
+    required this.title,
+    required this.startFen,
+    required this.ucis,
+    required this.sans,
+    required this.pieceSet,
+    required this.theme,
+    this.flipped = false,
+  });
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+        appBar: AppBar(title: const Text('Review moves')),
+        body: SafeArea(
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.all(16),
+            child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+              Text(title, textAlign: TextAlign.center, style: const TextStyle(color: C.text2, fontWeight: FontWeight.w600)),
+              const SizedBox(height: 12),
+              MoveReviewViewer(
+                startFen: startFen,
+                ucis: ucis,
+                sans: sans,
+                pieceSet: pieceSet,
+                theme: theme,
+                flipped: flipped,
+              ),
+            ]),
+          ),
+        ),
+      );
 }

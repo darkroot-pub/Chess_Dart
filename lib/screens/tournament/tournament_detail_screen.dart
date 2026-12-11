@@ -8,6 +8,7 @@ import '../../services/tournament_service/tournament_service.dart';
 import '../../widgets/cards/common.dart';
 import '../../widgets/cards/ui_kit.dart';
 import '../multiplayer/online_game_screen.dart';
+import 'match_chat_screen.dart';
 import 'tournament_format.dart';
 
 /// One tournament: registration, live standings, pairings, and the host's controls.
@@ -414,6 +415,9 @@ class _TournamentDetailScreenState extends State<TournamentDetailScreen> {
           if (tab == 0) _standings(tt),
           if (tab == 1) _rounds(tt),
           if (tab == 2) _players(tt),
+          // Chat for everyone: participants and viewers (signed-in only).
+          const SizedBox(height: 14),
+          ChatPanel(collectionPath: 'tournaments/${widget.tournamentId}', isParticipant: joinedMe || isHost),
         ]),
       ),
     );

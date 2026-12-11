@@ -196,6 +196,27 @@ service cloud.firestore {
         );
         allow delete: if false;
       }
+
+      // Live chat for participants AND viewers (any signed-in user). Sender
+      // fields are written by the app from the signed-in profile; messages can
+      // neither be edited nor removed (append-only), and what you sent can't
+      // be forged to another sender id.
+      match /chat/{msgId} {
+        allow read: if signedIn();
+        allow create: if signedIn()
+          && request.resource.data.keys().hasOnly(['senderId', 'senderName', 'text', 'spectator', 'createdAt'])
+          && request.resource.data.senderId == request.auth.uid
+          && request.resource.data.senderName is string
+          && request.resource.data.senderName.size() >= 1
+          && request.resource.data.senderName.size() <= 30
+          && request.resource.data.text is string
+          && request.resource.data.text.replace('\s', '').size() >= 1
+          && request.resource.data.text.size() <= 500
+          && request.resource.data.spectator is bool
+          && request.resource.data.createdAt == request.time;
+        allow update: if false;
+        allow delete: if false;
+      }
     }
   }
 }

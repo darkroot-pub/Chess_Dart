@@ -33,8 +33,8 @@ class _HomeScreenState extends State<HomeScreen> {
 
   Future<void> _firstRun() async {
     final app = context.read<AppState>();
-    if (app.storage.onboarded) return;
-    await app.storage.setOnboarded();
+    if (!app.storage.onboarded) return; // onboarding handles first run
+    if (app.stats.username.trim().isNotEmpty && app.stats.username != 'Player') return;
     if (!mounted) return;
     final c = TextEditingController(text: FirebaseService.instance.user?.displayName ?? '');
     final n = await showDialog<String>(
