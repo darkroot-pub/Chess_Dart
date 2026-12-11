@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 200">
+  <defs><linearGradient id="accent" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#2563EB"/><stop offset="1" stop-color="#60A5FA"/></linearGradient></defs>
+  <circle cx="120" cy="98" r="82" fill="#EDF4FF"/>
+  <rect x="43" y="47" width="154" height="112" rx="22" fill="#FFFFFF" stroke="#BFD4FF" stroke-width="3"/>
+  <path d="M43 79h154M91 47v112M143 47v112M43 108h154" stroke="#E2EAF5" stroke-width="2"/>
+  <rect x="45" y="49" width="44" height="28" fill="#DCE6FF"/><rect x="93" y="81" width="48" height="25" fill="#DCE6FF"/><rect x="145" y="110" width="50" height="27" fill="#DCE6FF"/>
+  <path d="M59 132V98m8 34v-18m8 18v-26m8 26v-15M91 132v-24m8 24v-34m8 34v-22M120 132v-23m8 23v-37m8 37v-22M151 132v-23m8 23v-32m8 32v-18" stroke="#93B4FF" stroke-width="3" stroke-linecap="round"/>
+  <path d="m55 124 31-29 29-19 32-16 43 15" fill="none" stroke="#2563EB" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>
+  <circle cx="55" cy="124" r="4" fill="#16A34A"/><circle cx="86" cy="95" r="4" fill="#F59E0B"/><circle cx="115" cy="76" r="4" fill="#2563EB"/><circle cx="147" cy="60" r="4" fill="#16A34A"/>
+</svg>

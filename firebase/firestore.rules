@@ -210,7 +210,7 @@ service cloud.firestore {
           && request.resource.data.senderName.size() >= 1
           && request.resource.data.senderName.size() <= 30
           && request.resource.data.text is string
-          && request.resource.data.text.replace('\s', '').size() >= 1
+          && request.resource.data.text.size() >= 1
           && request.resource.data.text.size() <= 500
           && request.resource.data.spectator is bool
           && request.resource.data.createdAt == request.time;

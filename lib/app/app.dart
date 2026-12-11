@@ -9,6 +9,7 @@ import '../screens/home/home_screen.dart';
 import '../screens/profile/profile_screen.dart';
 import '../screens/puzzles/puzzles_screen.dart';
 import '../screens/splash/splash_screen.dart';
+import '../screens/tournament/tournaments_screen.dart';
 
 class DarkChessApp extends StatelessWidget {
   const DarkChessApp({super.key});
@@ -36,6 +37,7 @@ class _MainShellState extends State<MainShell> {
     (Icons.home_outlined, Icons.home_rounded, 'Home'),
     (Icons.sports_esports_outlined, Icons.sports_esports_rounded, 'Play'),
     (Icons.extension_outlined, Icons.extension_rounded, 'Puzzles'),
+    (Icons.emoji_events_outlined, Icons.emoji_events, 'Tournaments'),
     (Icons.person_outline, Icons.person_rounded, 'Profile'),
   ];
 
@@ -51,6 +53,7 @@ class _MainShellState extends State<MainShell> {
           HomeScreen(goTab: _go),
           const PlaySetupScreen(),
           const PuzzlesScreen(showBack: false),
+          const TournamentsScreen(),
           const ProfileScreen(),
         ]),
         bottomNavigationBar: SafeArea(

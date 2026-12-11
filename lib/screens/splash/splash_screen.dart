@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../../app/app.dart';
+import '../../app/nav.dart';
 import '../../core/theme/app_theme.dart';
 import '../../providers/app_state.dart';
 import '../../services/chess_service/chess_game.dart';
@@ -47,7 +48,7 @@ class _SplashScreenState extends State<SplashScreen> with SingleTickerProviderSt
     if (left > 0) await Future.delayed(Duration(milliseconds: left));
     if (!mounted) return;
 
-    void fadeReplace(Widget page) => Navigator.of(context).pushReplacement(PageRouteBuilder(
+    void fadeReplace(Widget page) => navKey.currentState?.pushReplacement(PageRouteBuilder(
           pageBuilder: (_, __, ___) => page,
           transitionsBuilder: (_, a, __, child) => FadeTransition(opacity: a, child: child),
         ));

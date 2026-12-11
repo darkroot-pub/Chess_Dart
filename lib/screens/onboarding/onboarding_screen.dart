@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_svg/flutter_svg.dart';
 import 'package:provider/provider.dart';
 import '../../app/nav.dart';
 import '../../core/theme/app_theme.dart';
@@ -28,11 +29,11 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
   String _error = '';
   final _email = TextEditingController(), _pass = TextEditingController(), _name = TextEditingController();
 
-  static const _pages = <(IconData, String, String)>[
-    (Icons.school_outlined, 'Learn & play chess', 'Chess vs AI in four levels, puzzles, lessons, move review — all offline.'),
-    (Icons.smart_toy_outlined, 'A sharp offline opponent', 'The Stockfish engine downloads once; then Dark Chess AI works anywhere, no internet.'),
-    (Icons.people_alt_outlined, 'Online & tournaments', 'Play friends, join Swiss, round-robin and knockout tournaments, spectate live boards and chat.'),
-    (Icons.analytics_outlined, 'Review every move', 'Step through every match like chess.com, analyse, track rating and achievements.'),
+  static const _pages = <(String, String, String)>[
+    ('assets/images/onboarding_learn.svg', 'Learn & play chess', 'Chess vs AI in four levels, puzzles, lessons, move review — all offline.'),
+    ('assets/images/onboarding_ai.svg', 'A sharp offline opponent', 'The Stockfish engine downloads once; then Dark Chess AI works anywhere, no internet.'),
+    ('assets/images/onboarding_tournament.svg', 'Online & tournaments', 'Play friends, join Swiss, round-robin and knockout tournaments, spectate live boards and chat.'),
+    ('assets/images/onboarding_review.svg', 'Review every move', 'Step through every match like chess.com, analyse, track rating and achievements.'),
   ];
 
   int get _lastSignInStep => _pages.length; // index of the sign-in page
@@ -138,14 +139,14 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
     );
   }
 
-  Widget _previewPage((IconData, String, String) p) => Padding(
+  Widget _previewPage((String, String, String) p) => Padding(
         padding: const EdgeInsets.symmetric(horizontal: 32),
         child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
           Container(
-            width: 108,
-            height: 108,
+            width: 160,
+            height: 134,
             decoration: const BoxDecoration(color: C.softBlue, shape: BoxShape.circle, boxShadow: [BoxShadow(color: Color(0x1F2563EB), blurRadius: 24, offset: Offset(0, 8))]),
-            child: Icon(p.$1, size: 52, color: C.primary),
+            child: SvgPicture.asset(p.$1, width: 150, height: 125, fit: BoxFit.contain),
           ),
           const SizedBox(height: 26),
           Text(p.$2, textAlign: TextAlign.center, style: const TextStyle(fontSize: 26, fontWeight: FontWeight.w900, letterSpacing: -0.4)),
@@ -156,14 +157,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
 
   Widget _signInPage() => ListView(padding: const EdgeInsets.fromLTRB(24, 8, 24, 24), shrinkWrap: true, children: [
         const SizedBox(height: 8),
-        Center(
-          child: Container(
-            width: 72,
-            height: 72,
-            decoration: BoxDecoration(borderRadius: BorderRadius.circular(20), gradient: const LinearGradient(colors: [C.primary, C.secondary]), boxShadow: const [BoxShadow(color: Color(0x442563EB), blurRadius: 20, offset: Offset(0, 8))]),
-            child: const Icon(Icons.login_rounded, color: Colors.white, size: 36),
-          ),
-        ),
+        Center(child: SvgPicture.asset('assets/images/onboarding_signin.svg', width: 150, height: 125, fit: BoxFit.contain)),
         const SizedBox(height: 20),
         const Text('Save your progress', textAlign: TextAlign.center, style: TextStyle(fontSize: 26, fontWeight: FontWeight.w900, letterSpacing: -0.4)),
         const SizedBox(height: 10),
@@ -199,7 +193,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
               : () => _run(() async {
                     if (_signUp) {
                       final n = _name.text.trim();
-                      if (n.isNotEmpty && !FirebaseService.validName(n.replaceAll(' ', '_'))) throw 'Username must be 3-20 characters: letters, numbers, _ . -';
+                      if (n.isNotEmpty && !FirebaseService.validName(n)) throw 'Username must be 3-20 characters: letters, numbers, _ . -';
                       await _fb.signUp(_email.text.trim(), _pass.text, n.isEmpty ? 'Player${DateTime.now().millisecond}' : n);
                     } else {
                       await _fb.signIn(_email.text.trim(), _pass.text);
@@ -218,7 +212,14 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
                     }, finish: false),
             child: const Text('Forgot password?'),
           ),
-        if (_error.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 8), child: Text(_error, style: const TextStyle(color: C.error), textAlign: TextAlign.center)),
+        if (_error.isNotEmpty) ...[
+          const SizedBox(height: 4),
+          Container(
+            padding: const EdgeInsets.all(12),
+            decoration: BoxDecoration(color: C.error.withAlpha(20), borderRadius: BorderRadius.circular(12), border: Border.all(color: C.error.withAlpha(60))),
+            child: Text(_error, style: const TextStyle(color: C.error, fontWeight: FontWeight.w600), textAlign: TextAlign.center),
+          ),
+        ],
         const SizedBox(height: 14),
         Center(child: TextButton(onPressed: _busy ? null : () => _finish(skipped: true), child: const Text('Explore offline for now'))),
       ]);

@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_svg/flutter_svg.dart';
 import 'package:provider/provider.dart';
 import '../../core/theme/app_theme.dart';
 import '../../models/puzzles.dart';
@@ -17,6 +18,45 @@ import '../puzzles/puzzles_screen.dart';
 import '../settings/settings_screen.dart';
 import '../tournament/tournaments_screen.dart';
 
+
+Widget _tournamentFeature(BuildContext context) => Padding(
+      padding: const EdgeInsets.only(bottom: 12),
+      child: Pressable(
+        onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => const TournamentsScreen())),
+        child: Container(
+          padding: const EdgeInsets.all(14),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(24),
+            gradient: const LinearGradient(begin: Alignment.topLeft, end: Alignment.bottomRight, colors: [Color(0xFFF8FBFF), Colors.white]),
+            border: Border.all(color: C.primary.withAlpha(60), width: 1.5),
+            boxShadow: const [BoxShadow(color: Color(0x1A2563EB), blurRadius: 18, offset: Offset(0, 8))],
+          ),
+          child: Row(children: [
+            SizedBox(width: 92, height: 76, child: SvgPicture.asset('assets/images/onboarding_tournament.svg', fit: BoxFit.contain)),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                const Text('Tournaments', style: TextStyle(fontWeight: FontWeight.w900, fontSize: 18)),
+                const SizedBox(height: 4),
+                const Text('Host or join Swiss, round-robin & knockout events. Spectate live boards and chat with everyone.', style: TextStyle(color: C.text2, fontSize: 12.5, height: 1.25)),
+                const SizedBox(height: 8),
+                Wrap(spacing: 6, runSpacing: 6, children: [
+                  for (final label in const ['Swiss', 'Knockout', 'Chat', 'Live'])
+                    Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
+                      decoration: BoxDecoration(color: C.softBlue, borderRadius: BorderRadius.circular(12)),
+                      child: Text(label, style: const TextStyle(color: C.primary, fontWeight: FontWeight.w800, fontSize: 10.5)),
+                    ),
+                ]),
+              ]),
+            ),
+            const SizedBox(width: 6),
+            const Icon(Icons.arrow_forward_rounded, color: C.primary),
+          ]),
+        ),
+      ),
+    );
+
 class HomeScreen extends StatefulWidget {
   final void Function(int tab) goTab;
   const HomeScreen({super.key, required this.goTab});
@@ -25,38 +65,6 @@ class HomeScreen extends StatefulWidget {
 }
 
 class _HomeScreenState extends State<HomeScreen> {
-  @override
-  void initState() {
-    super.initState();
-    WidgetsBinding.instance.addPostFrameCallback((_) => _firstRun());
-  }
-
-  Future<void> _firstRun() async {
-    final app = context.read<AppState>();
-    if (!app.storage.onboarded) return; // onboarding handles first run
-    if (app.stats.username.trim().isNotEmpty && app.stats.username != 'Player') return;
-    if (!mounted) return;
-    final c = TextEditingController(text: FirebaseService.instance.user?.displayName ?? '');
-    final n = await showDialog<String>(
-      context: context,
-      barrierDismissible: false,
-      builder: (d) => AlertDialog(
-        backgroundColor: C.surface,
-        title: const Text('Welcome to DarkChess'),
-        content: Column(mainAxisSize: MainAxisSize.min, children: [
-          const Text('Choose a username. Your rating starts at 1200.'),
-          const SizedBox(height: 10),
-          TextField(controller: c, maxLength: 20, decoration: const InputDecoration(hintText: 'Username', border: OutlineInputBorder())),
-        ]),
-        actions: [TextButton(onPressed: () => Navigator.pop(d, c.text), child: const Text('Start'))],
-      ),
-    );
-    if (n != null) {
-      final err = await app.setUsername(n);
-      if (err != null && mounted) snack(context, err);
-    }
-  }
-
   void push(Widget w) => Navigator.of(context).push(MaterialPageRoute(builder: (_) => w));
 
   String get _greeting {
@@ -148,7 +156,7 @@ class _HomeScreenState extends State<HomeScreen> {
               ),
               onTap: () => push(const OnlineHubScreen()),
             )),
-            r(NavTile(icon: Icons.emoji_events, color: C.warning, title: 'Tournaments', subtitle: 'Host or join Swiss, round-robin & knockout events', onTap: () => push(const TournamentsScreen()))),
+            r(_tournamentFeature(context)),
             r(BannerCard(image: 'assets/images/banner_ai.jpg', title: 'vs Dark Chess AI', subtitle: 'Four levels, works offline', onTap: () => widget.goTab(1))),
             r(const SectionTitle('Daily puzzle')),
             r(Pressable(
@@ -208,7 +216,7 @@ class _HomeScreenState extends State<HomeScreen> {
               Expanded(child: BannerCard(image: 'assets/images/banner_learn.jpg', title: 'Learn', subtitle: 'Lessons & tips', height: 120, onTap: () => push(const LearnScreen()))),
             ])),
             r(Row(children: [
-              Expanded(child: OutlinedButton.icon(onPressed: () => widget.goTab(3), icon: const Icon(Icons.bar_chart), label: const Text('Statistics'))),
+              Expanded(child: OutlinedButton.icon(onPressed: () => widget.goTab(4), icon: const Icon(Icons.bar_chart), label: const Text('Statistics'))),
               const SizedBox(width: 8),
               Expanded(child: OutlinedButton.icon(onPressed: () => push(const LeaderboardScreen()), icon: const Icon(Icons.leaderboard), label: const Text('Ranks'))),
             ])),
