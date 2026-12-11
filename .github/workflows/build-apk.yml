@@ -116,9 +116,11 @@ jobs:
           # Stockfish is no longer bundled in the APK (it dominated the size):
           # the engine is downloaded after install. See ENGINE_PACK.md and the
           # separate "engine-pack" workflow that builds/publishes it.
-          # One APK per ABI instead of one fat universal APK: the arm64-v8a
-          # file users install is far smaller (no other ABIs' native libs).
-          flutter build apk --release --split-per-abi \
+          # arm64-v8a only: virtually every Android phone in use is 64-bit ARM.
+          # armeabi-v7a (old 32-bit phones) and x86_64 (emulators) builds were
+          # removed — users never run those libraries, and the engine pack is
+          # arm64-only too (see ENGINE_PACK.md).
+          flutter build apk --release --target-platform=android-arm64 \
             --dart-define=GOOGLE_WEB_CLIENT_ID="$GOOGLE_WEB_CLIENT_ID"
           test -n "$(find build/app/outputs/flutter-apk -maxdepth 1 -type f -name '*.apk' -print -quit)"
 
