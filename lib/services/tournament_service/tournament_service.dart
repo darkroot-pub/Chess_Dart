@@ -257,6 +257,16 @@ class TournamentService {
   }
 
   // ------------------------------------------------------------------ running a tournament (host)
+  /// Runs one write and, if it is refused or fails, reports WHICH step failed (rules problems are otherwise
+  /// all shown as the same generic "Not allowed").
+  Future<T> _step<T>(String label, Future<T> Function() f) async {
+    try {
+      return await f();
+    } on FirebaseException catch (e) {
+      throw '$label failed (${e.code})';
+    }
+  }
+
   static String pairingId(int round, int board) => 'r${round}_b${board.toString().padLeft(2, '0')}';
 
   List<PairingRec> _recs(List<TPairing> l) => l.map((p) => p.rec).toList();
@@ -266,7 +276,7 @@ class TournamentService {
     final docs = await Future.wait(pairs.map((g) async {
       String? gid;
       if (!g.isBye) {
-        gid = await _games.createTournamentGame(tid: t.id, white: g.white, black: g.black!, minutes: t.minutes, incSec: t.incSec);
+        gid = await _step('Create game (Realtime DB)', () => _games.createTournamentGame(tid: t.id, white: g.white, black: g.black!, minutes: t.minutes, incSec: t.incSec));
       }
       return {
         'round': g.round,
@@ -286,7 +296,7 @@ class TournamentService {
     for (final d in docs) {
       batch.set(_col.doc(t.id).collection('pairings').doc(pairingId(d['round'] as int, d['board'] as int)), d);
     }
-    await batch.commit();
+    await _step('Save pairings (Firestore)', () => batch.commit());
   }
 
   Future<void> start(Tournament t, List<TPlayer> players) async {
@@ -295,7 +305,7 @@ class TournamentService {
     final pairs = pairingsFor(t.format, players.map((p) => p.ref).toList(), [], 1);
     if (pairs == null || pairs.isEmpty) throw 'Could not create pairings.';
     await _writeRound(t, pairs, players);
-    await _col.doc(t.id).update({'status': 'running', 'currentRound': 1, 'rounds': rounds, 'startedAt': FieldValue.serverTimestamp()});
+    await _step('Start tournament (Firestore)', () => _col.doc(t.id).update({'status': 'running', 'currentRound': 1, 'rounds': rounds, 'startedAt': FieldValue.serverTimestamp()}));
   }
 
   /// Pairs and starts the next round, or finishes the tournament after the last one.
@@ -311,7 +321,7 @@ class TournamentService {
     final next = pairingsFor(t.format, players.map((p) => p.ref).toList(), recs, cur + 1);
     if (next == null || next.isEmpty) throw 'Could not create pairings for round ${cur + 1}.';
     await _writeRound(t, next, players);
-    await _col.doc(t.id).update({'currentRound': cur + 1});
+    await _step('Advance round (Firestore)', () => _col.doc(t.id).update({'currentRound': cur + 1}));
   }
 
   Future<void> finish(Tournament t, List<TPlayer> players, List<TPairing> all) async {
