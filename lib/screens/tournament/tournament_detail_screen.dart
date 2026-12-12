@@ -11,6 +11,7 @@ import '../multiplayer/online_game_screen.dart';
 import 'match_chat_screen.dart';
 import 'tournament_format.dart';
 import 'tournament_views.dart';
+import '../admin/reel_launch.dart';
 
 /// One tournament: registration, live standings, pairings, and the host's controls.
 class TournamentDetailScreen extends StatefulWidget {
@@ -196,6 +197,12 @@ class _TournamentDetailScreenState extends State<TournamentDetailScreen> {
               leading: const Icon(Icons.visibility_outlined),
               title: Text(mine && p.result == null ? 'Open my game' : 'Watch the game'),
               onTap: () { Navigator.pop(context); _openGame(p.gameId!); },
+            ),
+          if (fb.isAdmin && p.gameId != null && !p.isBye)
+            ListTile(
+              leading: const Icon(Icons.movie_creation_outlined, color: C.primary),
+              title: const Text('Make a video (Reel / Short)'),
+              onTap: () { Navigator.pop(context); openReelForOnlineGame(this.context, p.gameId!, white: p.whiteName, black: p.blackName ?? '?', event: tt.name); },
             ),
           for (var i = 0; i < p.prevGames.length; i++)
             ListTile(

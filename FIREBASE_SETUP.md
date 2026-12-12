@@ -111,3 +111,17 @@ can be enforced:
   app is closed), plus "tournament started", "round N started" and "your match is ready / replayed" while the app is
   running (also in the background). A fully closed app cannot be woken by the host's Start button without Firebase Cloud
   Functions (paid Blaze plan). Android 13+ asks for notification permission on first launch.
+
+## 6. Reel Studio (admin video maker)
+
+Profile > Admin > All matches > a game > **Make a video**, or the film icon in Game Review, or a tournament game's menu.
+
+* Vertical 9:16 video: intro (title, both player names, VS), every move animated on the board (slides, captures,
+  checks, checkmate shake), captured pieces, move notation, motion-graphic background, result + "follow" outro.
+* 4 templates: **Phonk Drift** (default, red/black glitch), Neon Night, Royal Gold, Clean Light.
+* Music is generated on the phone (Phonk, Dark trap, Lo-fi, Cinematic, Synthwave): original, so no copyright claims.
+  Every move lands on the beat and gets sound effects. Real commercial tracks cannot be bundled legally.
+* Export (720p fast / 1080p HD) writes an MP4 to **Movies/DarkChess** (Android 10+) and offers Share. Videos are
+  limited to about 38 s of moves + intro/outro, so they fit Shorts / Reels / TikTok.
+* Native part: `tools/android/ReelBridge.kt` (MediaCodec H.264 + AAC, MediaMuxer). `tools/patch_android.py` installs
+  it and the matching `MainActivity.kt` during the CI build. Games against the computer can be filmed from Game Review.

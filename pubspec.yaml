@@ -12,6 +12,7 @@ dependencies:
   provider: ^6.1.2
   shared_preferences: ^2.2.3
   flutter_svg: ^2.0.10+1
+  vector_graphics: any
   audioplayers: ^6.0.0
   # Stockfish is no longer bundled (it dominated the APK size): the engine is
   # downloaded after install from GitHub Releases — see ENGINE_PACK.md.

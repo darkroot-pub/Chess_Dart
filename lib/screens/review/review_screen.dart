@@ -5,6 +5,8 @@ import '../../core/theme/app_theme.dart';
 import '../../models/models.dart';
 import '../../providers/app_state.dart';
 import '../../services/chess_service/chess_game.dart';
+import '../../services/multiplayer_service/firebase_service.dart';
+import '../admin/reel_launch.dart';
 import '../../services/stockfish_service/analysis_jobs.dart';
 import '../../services/stockfish_service/analysis_service.dart';
 import '../../widgets/cards/analysis_waiting.dart';
@@ -101,6 +103,8 @@ class _ReviewScreenState extends State<ReviewScreen> {
       appBar: AppBar(
         title: const Text('Game Review'),
         actions: [
+          if (FirebaseService.instance.isAdmin)
+            IconButton(icon: const Icon(Icons.movie_creation_outlined), tooltip: 'Make a video', onPressed: () => openReelForRecord(context, widget.record)),
           IconButton(icon: const Icon(Icons.copy_all_outlined), tooltip: 'Copy PGN', onPressed: () {
             Clipboard.setData(ClipboardData(text: widget.record.pgn));
             snack(context, 'PGN copied');

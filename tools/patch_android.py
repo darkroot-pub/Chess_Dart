@@ -224,4 +224,24 @@ def disable_lint():
 
 disable_lint()
 
+
+# Reel Studio (admin video export): native MediaCodec encoder + the MainActivity that registers it.
+def install_reel_bridge():
+    src_dir = Path(__file__).resolve().parent / "android"
+    kt_root = app / "src" / "main" / "kotlin"
+    acts = list(kt_root.rglob("MainActivity.kt")) if kt_root.is_dir() else []
+    if not acts:
+        print("WARNING: MainActivity.kt not found; Reel Studio video export will not work.")
+        return
+    target = acts[0].parent
+    pkg = re.search(r"^\s*package\s+([\w.]+)", acts[0].read_text(encoding="utf-8"), re.M)
+    pkg_name = pkg.group(1) if pkg else "com.darkroot.darkchess"
+    for name in ("ReelBridge.kt", "MainActivity.kt"):
+        code = (src_dir / name).read_text(encoding="utf-8")
+        code = re.sub(r"^package\s+[\w.]+", "package " + pkg_name, code, count=1, flags=re.M)
+        (target / name).write_text(code, encoding="utf-8")
+    print("Reel bridge installed in", target)
+
+install_reel_bridge()
+
 print("Android manifest and Gradle configuration patched.")

@@ -9,6 +9,7 @@ import '../../widgets/cards/common.dart';
 import '../../widgets/chessboard/mini_board.dart';
 import '../multiplayer/online_game_screen.dart';
 import '../tournament/tournament_detail_screen.dart';
+import 'reel_launch.dart';
 import '../tournament/tournament_format.dart';
 
 /// Admin only: every finished online game (tournament games, quick matches, rooms, challenges). The admin can open
@@ -26,6 +27,7 @@ class _AdminGamesScreenState extends State<AdminGamesScreen> {
   final _search = TextEditingController();
   List<OnlineGame> _all = [];
   Map<String, String> _names = {};
+  final Map<String, int> _ratings = {};
   int _limit = 150;
   bool _loading = true, _busy = false;
   String? _error;
@@ -51,7 +53,11 @@ class _AdminGamesScreenState extends State<AdminGamesScreen> {
       final names = <String, String>{..._names};
       try {
         final profs = await FirebaseService.instance.profilesByIds(ids.where((i) => !names.containsKey(i)));
-        profs.forEach((id, p) => names[id] = '${p['username'] ?? 'Player'}');
+        profs.forEach((id, p) {
+          names[id] = '${p['username'] ?? 'Player'}';
+          final r = p['rating'];
+          if (r is num) _ratings[id] = r.round();
+        });
       } catch (_) {}
       if (!mounted) return;
       setState(() { _all = list; _names = names; _loading = false; });
@@ -130,6 +136,15 @@ class _AdminGamesScreenState extends State<AdminGamesScreen> {
           Text('${_name(g.white)}  vs  ${_name(g.black)}', style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w800)),
           Text('${_resultText(g.result)} · ${GameService.reasonText(g.reason)}${g.tid != null ? ' · tournament ${g.tid}' : ''}', style: const TextStyle(color: C.text2)),
           const SizedBox(height: 8),
+          ListTile(
+            leading: const Icon(Icons.movie_creation_outlined, color: C.primary),
+            title: const Text('Make a video (Reel / Short)'),
+            subtitle: const Text('Animated board, music, names'),
+            onTap: () {
+              Navigator.pop(context);
+              openReelForOnlineGame(this.context, g.id, white: _name(g.white), black: _name(g.black), event: g.tid != null ? 'Tournament ${g.tid}' : 'DarkChess online', whiteRating: _ratings[g.white], blackRating: g.black == null ? null : _ratings[g.black!]);
+            },
+          ),
           ListTile(leading: const Icon(Icons.play_circle_outline), title: const Text('Replay the moves'), onTap: () { Navigator.pop(context); Navigator.of(context).push(MaterialPageRoute(builder: (_) => OnlineGameScreen(gameId: g.id))); }),
           if (g.tid != null) ...[
             ListTile(leading: const Icon(Icons.emoji_events_outlined), title: const Text('Open the tournament'), onTap: () { Navigator.pop(context); Navigator.of(context).push(MaterialPageRoute(builder: (_) => TournamentDetailScreen(tournamentId: g.tid!))); }),
