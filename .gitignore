@@ -33,7 +33,3 @@ android/app/release.jks
 android/key.properties
 keystore.b64
 *.b64
-
-# Python tooling
-__pycache__/
-*.pyc

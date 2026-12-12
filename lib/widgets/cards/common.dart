@@ -155,20 +155,23 @@ class PlayerBar extends StatelessWidget {
       );
 }
 
-/// Shows [child] in a bottom sheet. The content is scrollable, so panels that
-/// are taller than the screen (e.g. the in-game settings) can always be reached
-/// on small phones instead of being clipped.
 Future<T?> showSheet<T>(BuildContext context, Widget child) => showModalBottomSheet<T>(
       context: context,
       isScrollControlled: true,
-      useSafeArea: true,
       backgroundColor: C.surface,
       shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(24))),
-      builder: (_) => SafeArea(
-        top: false,
+      // Scrollable and capped to the screen: long sheets (match settings, host menus) never overflow, and the
+      // keyboard inset keeps text fields visible.
+      builder: (ctx) => SafeArea(
         child: Padding(
-          padding: const EdgeInsets.fromLTRB(18, 14, 18, 18),
-          child: SingleChildScrollView(child: child),
+          padding: EdgeInsets.only(bottom: MediaQuery.of(ctx).viewInsets.bottom),
+          child: ConstrainedBox(
+            constraints: BoxConstraints(maxHeight: MediaQuery.of(ctx).size.height * 0.92),
+            child: SingleChildScrollView(
+              padding: const EdgeInsets.fromLTRB(18, 14, 18, 18),
+              child: child,
+            ),
+          ),
         ),
       ),
     );
