@@ -114,14 +114,27 @@ can be enforced:
 
 ## 6. Reel Studio (admin video maker)
 
-Profile > Admin > All matches > a game > **Make a video**, or the film icon in Game Review, or a tournament game's menu.
+**Redeploy the database rules again** (new `aiGames` node): `firebase deploy --only firestore:rules,database`
 
-* Vertical 9:16 video: intro (title, both player names, VS), every move animated on the board (slides, captures,
-  checks, checkmate shake), captured pieces, move notation, motion-graphic background, result + "follow" outro.
-* 4 templates: **Phonk Drift** (default, red/black glitch), Neon Night, Royal Gold, Clean Light.
-* Music is generated on the phone (Phonk, Dark trap, Lo-fi, Cinematic, Synthwave): original, so no copyright claims.
-  Every move lands on the beat and gets sound effects. Real commercial tracks cannot be bundled legally.
-* Export (720p fast / 1080p HD) writes an MP4 to **Movies/DarkChess** (Android 10+) and offers Share. Videos are
-  limited to about 38 s of moves + intro/outro, so they fit Shorts / Reels / TikTok.
-* Native part: `tools/android/ReelBridge.kt` (MediaCodec H.264 + AAC, MediaMuxer). `tools/patch_android.py` installs
-  it and the matching `MainActivity.kt` during the CI build. Games against the computer can be filmed from Game Review.
+Profile > Admin > All matches > a game > **Make a video**, or the film icon in Game Review (use it after the Stockfish
+analysis finished to get the eval bar and Brilliant / Blunder badges), or a tournament game's menu.
+
+* **10 templates**: Phonk Drift (default), Neon Night, Royal Gold, Clean Light, Pro Broadcast (TV look, amber, eval bar),
+  Creator Green (chess.com look, bold captions), Night Analysis (lichess-style dark), Cyber Glitch, Arcade Pixel, Anime Hype.
+  Any template can get another **main colour** (8 colours), any of the **23 piece sets** and a **piece colour look**
+  (Original, Gold & steel, Neon, Blood, Ice, Emerald).
+* **Music**, all generated on the phone and therefore free of copyright claims: Phonk, Drill, Dark trap, Lo-fi,
+  Cinematic, Synthwave, 8-bit, EDM, or none. Every move lands on the beat.
+* **Piece and board sounds** (5 packs: wooden board, glass, arcade 8-bit, epic cinematic, bass stabs): each piece has its
+  own sound (pawn tick, knight double clop, rook thud, queen shimmer, king low tone), plus capture, castling, promotion,
+  check, checkmate and Game Review sounds (brilliant chime, blunder "womp").
+* **Creator-style features** (from what short chess videos do): an intro **hook line**, pop-up **captions** (QUEEN DOWN!,
+  CHECK!, NEW QUEEN!, BRILLIANT!!), a **"Find the move" quiz** with a 3-2-1 countdown before the last move, an engine
+  **eval bar**, move **badges**, accuracy on the end card, and a length choice (quick / standard / long).
+* Export: 720p fast or 1080p HD MP4 in Movies/DarkChess (Android 10+), then Share.
+* Native part: `tools/android/ReelBridge.kt` (MediaCodec H.264 + AAC, MediaMuxer), installed by `tools/patch_android.py`.
+
+### Games against the computer are now saved in the database
+When a player finishes a game against the AI, the app also writes it to `aiGames/` (Realtime Database). Older games are
+uploaded once at the next app start (up to 60). Admin > All matches > **vs Computer** lists them: make a video or
+delete the copy. Players can only create their own record; only the admin can read or delete.

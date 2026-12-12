@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../../core/theme/app_theme.dart';
 import '../../providers/app_state.dart';
+import '../../services/multiplayer_service/ai_game_sync.dart';
 import '../../services/multiplayer_service/firebase_service.dart';
 import '../../services/multiplayer_service/game_service.dart';
 import '../../services/tournament_service/tournament_service.dart';
@@ -26,12 +27,14 @@ class _AdminGamesScreenState extends State<AdminGamesScreen> {
   final _tsvc = TournamentService.instance;
   final _search = TextEditingController();
   List<OnlineGame> _all = [];
+  List<AiGameItem> _ai = [];
+  String? _aiError;
   Map<String, String> _names = {};
   final Map<String, int> _ratings = {};
   int _limit = 150;
   bool _loading = true, _busy = false;
   String? _error;
-  String _filter = 'all'; // all | tournament | casual
+  String _filter = 'all'; // all | tournament | casual | ai
 
   @override
   void initState() {
@@ -49,6 +52,13 @@ class _AdminGamesScreenState extends State<AdminGamesScreen> {
     setState(() { _loading = true; _error = null; });
     try {
       final list = await _games.adminFinishedGames(limit: _limit);
+      List<AiGameItem> ai = [];
+      String? aiError;
+      try {
+        ai = await AiGameSync.instance.adminList(limit: _limit);
+      } catch (e) {
+        aiError = 'Games against the computer could not be loaded (deploy the new database rules): ${FirebaseService.friendly(e)}';
+      }
       final ids = <String>{for (final g in list) ...[g.white, if (g.black != null) g.black!]};
       final names = <String, String>{..._names};
       try {
@@ -60,7 +70,7 @@ class _AdminGamesScreenState extends State<AdminGamesScreen> {
         });
       } catch (_) {}
       if (!mounted) return;
-      setState(() { _all = list; _names = names; _loading = false; });
+      setState(() { _all = list; _ai = ai; _aiError = aiError; _names = names; _loading = false; });
     } catch (e) {
       if (!mounted) return;
       setState(() { _error = FirebaseService.friendly(e); _loading = false; });
@@ -69,14 +79,26 @@ class _AdminGamesScreenState extends State<AdminGamesScreen> {
 
   String _name(String? id) => id == null ? '-' : (_names[id] ?? 'Player');
 
-  List<OnlineGame> get _shown {
+  /// OnlineGame (tournament / quick match / room / challenge) and AiGameItem (against the computer), newest first.
+  List<Object> get _shown {
     final q = _search.text.trim().toLowerCase();
-    return _all.where((g) {
-      if (_filter == 'tournament' && g.tid == null) return false;
-      if (_filter == 'casual' && g.tid != null) return false;
-      if (q.isEmpty) return true;
-      return _name(g.white).toLowerCase().contains(q) || _name(g.black).toLowerCase().contains(q) || (g.tid ?? '').toLowerCase().contains(q);
-    }).toList();
+    final out = <Object>[];
+    for (final g in _all) {
+      if (_filter == 'tournament' && g.tid == null) continue;
+      if (_filter == 'casual' && g.tid != null) continue;
+      if (_filter == 'ai') continue;
+      if (q.isNotEmpty && !(_name(g.white).toLowerCase().contains(q) || _name(g.black).toLowerCase().contains(q) || (g.tid ?? '').toLowerCase().contains(q))) continue;
+      out.add(g);
+    }
+    if (_filter == 'all' || _filter == 'ai') {
+      for (final a in _ai) {
+        if (q.isNotEmpty && !(a.white.toLowerCase().contains(q) || a.black.toLowerCase().contains(q))) continue;
+        out.add(a);
+      }
+    }
+    int when(Object o) => o is OnlineGame ? o.lastMoveAt : (o as AiGameItem).finishedAt;
+    out.sort((x, y) => when(y).compareTo(when(x)));
+    return out;
   }
 
   String _resultText(String? r) => r == kWhiteWin ? '1 - 0' : (r == kBlackWin ? '0 - 1' : (r == kDrawResult ? '½ - ½' : '?'));
@@ -193,6 +215,61 @@ class _AdminGamesScreenState extends State<AdminGamesScreen> {
     );
   }
 
+  Future<void> _aiMenu(AiGameItem a) async {
+    await showSheet<void>(
+      context,
+      SingleChildScrollView(
+        child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Text('${a.white}  vs  ${a.black}', style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w800)),
+          Text('${_resultText(a.result)} · ${GameService.reasonText(a.reason)} · against the computer', style: const TextStyle(color: C.text2)),
+          const SizedBox(height: 8),
+          ListTile(
+            leading: const Icon(Icons.movie_creation_outlined, color: C.primary),
+            title: const Text('Make a video (Reel / Short)'),
+            onTap: () { Navigator.pop(context); openReelForAiGame(this.context, a); },
+          ),
+          ListTile(
+            leading: const Icon(Icons.delete_outline, color: C.error),
+            title: const Text('Delete this record'),
+            onTap: () async {
+              Navigator.pop(context);
+              if (await _confirm('Delete record?', 'This only removes the copy in the database. The player keeps the game on their phone.', 'Delete')) {
+                _run(() => AiGameSync.instance.adminDelete(a.id), 'Record deleted');
+              }
+            },
+          ),
+        ]),
+      ),
+    );
+  }
+
+  Widget _aiCard(AiGameItem a, AppState app) {
+    final pos = MiniPosition.fromMoves(a.moves);
+    final when = a.finishedAt > 0 ? fmtWhen(DateTime.fromMillisecondsSinceEpoch(a.finishedAt)) : '';
+    return AppCard(
+      onTap: _busy ? null : () => _aiMenu(a),
+      padding: const EdgeInsets.all(10),
+      child: Row(children: [
+        MiniBoard(position: pos, size: 84, pieceSet: app.settings.pieceSet, theme: app.boardTheme),
+        const SizedBox(width: 12),
+        Expanded(
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Row(children: [const Icon(Icons.circle, size: 10, color: Colors.white, shadows: [Shadow(color: C.border, blurRadius: 2)]), const SizedBox(width: 5), Expanded(child: Text(a.white, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontWeight: a.result == kWhiteWin ? FontWeight.w900 : FontWeight.w600)))]),
+            const SizedBox(height: 2),
+            Row(children: [const Icon(Icons.circle, size: 10, color: C.text), const SizedBox(width: 5), Expanded(child: Text(a.black, maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(fontWeight: a.result == kBlackWin ? FontWeight.w900 : FontWeight.w600)))]),
+            const SizedBox(height: 6),
+            Wrap(spacing: 6, runSpacing: 4, children: [
+              StatusChip(_resultText(a.result), C.success),
+              const StatusChip('vs Computer', C.warning),
+            ]),
+            const SizedBox(height: 4),
+            Text('${GameService.reasonText(a.reason)} · ${a.moves.length} moves · $when', style: const TextStyle(color: C.text2, fontSize: 11.5)),
+          ]),
+        ),
+      ]),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final app = context.watch<AppState>();
@@ -210,18 +287,19 @@ class _AdminGamesScreenState extends State<AdminGamesScreen> {
                 ),
                 const SizedBox(height: 10),
                 Row(children: [
-                  for (final f in const [('all', 'All'), ('tournament', 'Tournament'), ('casual', 'Casual')])
+                  for (final f in const [('all', 'All'), ('tournament', 'Tournament'), ('casual', 'Casual'), ('ai', 'vs Computer')])
                     Padding(padding: const EdgeInsets.only(right: 8), child: ChoiceChip(label: Text(f.$2), selected: _filter == f.$1, onSelected: (_) => setState(() => _filter = f.$1))),
                 ]),
                 const SizedBox(height: 10),
                 if (_error != null) Padding(padding: const EdgeInsets.only(bottom: 8), child: Text(_error!, style: const TextStyle(color: C.error))),
                 if (_loading) const Padding(padding: EdgeInsets.all(30), child: Center(child: CircularProgressIndicator())),
                 if (!_loading && list.isEmpty && _error == null) const Padding(padding: EdgeInsets.all(20), child: Text('No finished games match.', style: TextStyle(color: C.text2))),
-                if (!_loading) for (final g in list) _card(g, app),
-                if (!_loading && _all.length >= _limit)
+                if (_aiError != null && !_loading) Padding(padding: const EdgeInsets.only(bottom: 8), child: Text(_aiError!, style: const TextStyle(color: C.warning, fontSize: 12))),
+                if (!_loading) for (final it in list) it is OnlineGame ? _card(it, app) : _aiCard(it as AiGameItem, app),
+                if (!_loading && (_all.length >= _limit || _ai.length >= _limit))
                   OutlinedButton.icon(onPressed: () { _limit += 150; _load(); }, icon: const Icon(Icons.expand_more), label: const Text('Load older games')),
                 const SizedBox(height: 8),
-                const Text('Games against the computer and on one device live only on the player\'s phone, so they are not listed here.', style: TextStyle(color: C.text2, fontSize: 12)),
+                const Text('Games on one device (pass and play) stay on that phone. Games against the computer appear here once the player\'s app has uploaded them.', style: TextStyle(color: C.text2, fontSize: 12)),
               ]),
       ),
     );

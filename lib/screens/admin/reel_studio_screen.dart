@@ -23,7 +23,7 @@ class _ReelStudioScreenState extends State<ReelStudioScreen> with SingleTickerPr
   late final AnimationController ctrl;
   final atlas = PieceAtlas();
   final player = AudioPlayer();
-  final title = TextEditingController(), handle = TextEditingController();
+  final title = TextEditingController(), handle = TextEditingController(), hook = TextEditingController();
 
   bool atlasReady = false, musicBusy = false, playing = false, exporting = false;
   String? wavPath, _wavKey, error, status;
@@ -56,6 +56,7 @@ class _ReelStudioScreenState extends State<ReelStudioScreen> with SingleTickerPr
     player.dispose();
     title.dispose();
     handle.dispose();
+    hook.dispose();
     super.dispose();
   }
 
@@ -80,13 +81,14 @@ class _ReelStudioScreenState extends State<ReelStudioScreen> with SingleTickerPr
   }
 
   Future<void> _prepareMusic() async {
-    final key = '${o.music.index}|${tl.total.toStringAsFixed(3)}|${tl.moves.length}|${tl.movesStart.toStringAsFixed(3)}';
+    String keyNow() => '${o.music.index}|${o.sfx.index}|${tl.total.toStringAsFixed(3)}|${tl.moves.length}|${tl.movesStart.toStringAsFixed(3)}|${tl.captions.length}|${tl.quizStart}';
+    final key = keyNow();
     if (key == _wavKey) return;
     setState(() => musicBusy = true);
     try {
-      final pcm = await MusicSynth.render(o.music, tl.total, tl.movesStart, tl.sfx);
+      final pcm = await MusicSynth.render(o.music, tl.total, tl.movesStart, tl.sfx, o.sfx);
       final path = await ReelExporter.writeWav(pcm);
-      final stillWanted = key == '${o.music.index}|${tl.total.toStringAsFixed(3)}|${tl.moves.length}|${tl.movesStart.toStringAsFixed(3)}';
+      final stillWanted = key == keyNow();
       if (!mounted || !stillWanted) return;
       wavPath = path;
       _wavKey = key;
@@ -194,28 +196,72 @@ class _ReelStudioScreenState extends State<ReelStudioScreen> with SingleTickerPr
             o.template = t;
             o.music = t.music;
             o.pieceSet = t.pieceSet;
+            o.sfx = ReelOptions.forTemplate(t).sfx;
+            o.look = PieceLook.original;
+            o.accent = null;
             atlasReady = false;
             _rebuild();
             _loadPieces();
           }),
           Padding(padding: const EdgeInsets.only(top: 6), child: Text(o.template.tagline, style: const TextStyle(color: C.text2, fontSize: 12.5))),
 
+          _label('Main colour'),
+          SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            child: Row(children: [
+              Padding(padding: const EdgeInsets.only(right: 8), child: ChoiceChip(label: const Text('Template'), selected: o.accent == null, onSelected: exporting ? null : (_) => setState(() => o.accent = null))),
+              for (var i = 0; i < kReelAccents.length; i++)
+                Padding(
+                  padding: const EdgeInsets.only(right: 8),
+                  child: GestureDetector(
+                    onTap: exporting ? null : () => setState(() => o.accent = kReelAccents[i]),
+                    child: Container(
+                      width: 38, height: 38,
+                      decoration: BoxDecoration(color: kReelAccents[i], shape: BoxShape.circle, border: Border.all(color: o.accent == kReelAccents[i] ? C.text : Colors.transparent, width: 3)),
+                    ),
+                  ),
+                ),
+            ]),
+          ),
+
           _label('Music (original, copyright-free)'),
           _chips<ReelMusic>(ReelMusic.values, o.music, (m) => m.label, (m) { o.music = m; _rebuild(); }),
+
+          _label('Piece & board sounds'),
+          _chips<ReelSfxPack>(ReelSfxPack.values, o.sfx, (p) => p.label, (p) { o.sfx = p; _rebuild(); }),
+
+          _label('Video length'),
+          _chips<double>(const [12.0, 26.0, 38.0], o.maxMoveSeconds, (v) => v <= 12 ? 'Quick (~20 s)' : (v <= 26 ? 'Standard (~35 s)' : 'Long (~50 s)'), (v) { o.maxMoveSeconds = v; _rebuild(); }),
 
           _label('Pace'),
           _chips<ReelPace>(ReelPace.values, o.pace, (p) => p.label, (p) { o.pace = p; _rebuild(); }),
 
-          _label('Pieces'),
+          _label('Pieces (${kReelPieceSets.length} sets)'),
           _chips<String>(kReelPieceSets, o.pieceSet, (s) => s, (s) { o.pieceSet = s; atlasReady = false; setState(() {}); _loadPieces(); }),
+          _label('Piece colours'),
+          _chips<PieceLook>(PieceLook.values, o.look, (l) => l.label, (l) => setState(() => o.look = l)),
 
           _label('Text'),
           TextField(controller: title, enabled: !exporting, onChanged: (v) => setState(() => o.title = v.isEmpty ? 'GAME OF THE DAY' : v), decoration: const InputDecoration(labelText: 'Intro title')),
+          const SizedBox(height: 10),
+          TextField(controller: hook, enabled: !exporting, onChanged: (v) { o.hook = v; _rebuild(); }, decoration: const InputDecoration(labelText: 'Hook line under the title (empty = automatic)')),
           const SizedBox(height: 10),
           TextField(controller: handle, enabled: !exporting, onChanged: (v) => setState(() => o.handle = v), decoration: const InputDecoration(labelText: 'Channel / handle shown at the end')),
           const SizedBox(height: 6),
           SwitchListTile(contentPadding: EdgeInsets.zero, title: const Text('Black on top (flip the board)'), value: o.flipped, onChanged: exporting ? null : (v) => setState(() => o.flipped = v)),
           SwitchListTile(contentPadding: EdgeInsets.zero, title: const Text('Show captured pieces'), value: o.showCaptured, onChanged: exporting ? null : (v) => setState(() => o.showCaptured = v)),
+          SwitchListTile(contentPadding: EdgeInsets.zero, title: const Text('Pop-up captions (QUEEN DOWN!, CHECK! ...)'), value: o.captions, onChanged: exporting ? null : (v) => setState(() => o.captions = v)),
+          SwitchListTile(
+            contentPadding: EdgeInsets.zero,
+            title: const Text('"Find the move" quiz before the last move'),
+            subtitle: const Text('Countdown, then the winning move is revealed', style: TextStyle(fontSize: 12)),
+            value: o.quiz,
+            onChanged: exporting ? null : (v) { o.quiz = v; _rebuild(); },
+          ),
+          if (src.hasAnalysis)
+            SwitchListTile(contentPadding: EdgeInsets.zero, title: const Text('Engine eval bar + Brilliant / Blunder badges'), value: o.evalBar, onChanged: exporting ? null : (v) => setState(() => o.evalBar = v))
+          else
+            const Padding(padding: EdgeInsets.only(bottom: 6), child: Text('Tip: open Game Review first (Stockfish analysis), then press the film icon, to get the eval bar and Brilliant / Blunder badges.', style: TextStyle(color: C.text2, fontSize: 12))),
           SwitchListTile(contentPadding: EdgeInsets.zero, title: const Text('Show each move (notation)'), value: o.showMoveText, onChanged: exporting ? null : (v) => setState(() => o.showMoveText = v)),
 
           _label('Quality'),

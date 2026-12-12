@@ -6,6 +6,13 @@ class ReelSource {
   final int? whiteRating, blackRating;
   final List<String> ucis;
   final String? startFen;
+
+  /// Optional engine data (from Game Review): white centipawns for every position (length = moves + 1), the move
+  /// class of every ply ('brilliant', 'great', 'best', 'mistake', 'miss', 'blunder', ...) and both accuracies.
+  final List<int>? evals;
+  final List<String>? classes;
+  final double? accWhite, accBlack;
+
   const ReelSource({
     required this.white,
     required this.black,
@@ -16,29 +23,68 @@ class ReelSource {
     this.whiteRating,
     this.blackRating,
     this.startFen,
+    this.evals,
+    this.classes,
+    this.accWhite,
+    this.accBlack,
   });
+
+  bool get hasAnalysis => evals != null && classes != null && evals!.length == ucis.length + 1 && classes!.length == ucis.length;
 }
 
-enum ReelMusic { phonk, darkTrap, lofi, cinematic, synthwave, none }
+enum ReelMusic { phonk, drill, darkTrap, lofi, cinematic, synthwave, chiptune, edm, none }
 
 extension ReelMusicX on ReelMusic {
   String get label => switch (this) {
         ReelMusic.phonk => 'Phonk',
+        ReelMusic.drill => 'Drill',
         ReelMusic.darkTrap => 'Dark trap',
         ReelMusic.lofi => 'Lo-fi',
         ReelMusic.cinematic => 'Cinematic',
         ReelMusic.synthwave => 'Synthwave',
+        ReelMusic.chiptune => '8-bit',
+        ReelMusic.edm => 'EDM',
         ReelMusic.none => 'No music',
       };
 
   /// Every move of the video lands on this tempo.
   double get bpm => switch (this) {
         ReelMusic.phonk => 140,
+        ReelMusic.drill => 142,
         ReelMusic.darkTrap => 140,
         ReelMusic.lofi => 84,
         ReelMusic.cinematic => 96,
         ReelMusic.synthwave => 112,
+        ReelMusic.chiptune => 150,
+        ReelMusic.edm => 128,
         ReelMusic.none => 120,
+      };
+}
+
+/// How the pieces and the board sound.
+enum ReelSfxPack { wood, glass, arcade, epic, bass }
+
+extension ReelSfxPackX on ReelSfxPack {
+  String get label => switch (this) {
+        ReelSfxPack.wood => 'Wooden board',
+        ReelSfxPack.glass => 'Glass',
+        ReelSfxPack.arcade => 'Arcade 8-bit',
+        ReelSfxPack.epic => 'Epic cinematic',
+        ReelSfxPack.bass => 'Bass stabs',
+      };
+}
+
+/// Colour treatment of the piece graphics (works on every piece set).
+enum PieceLook { original, gold, neon, blood, ice, emerald }
+
+extension PieceLookX on PieceLook {
+  String get label => switch (this) {
+        PieceLook.original => 'Original',
+        PieceLook.gold => 'Gold & steel',
+        PieceLook.neon => 'Neon',
+        PieceLook.blood => 'Blood',
+        PieceLook.ice => 'Ice',
+        PieceLook.emerald => 'Emerald',
       };
 }
 
@@ -48,7 +94,7 @@ extension ReelPaceX on ReelPace {
   String get label => switch (this) { ReelPace.fast => 'Fast', ReelPace.normal => 'Normal', ReelPace.dramatic => 'Dramatic' };
 }
 
-enum ReelStyle { phonk, neon, gold, clean }
+enum ReelStyle { phonk, neon, gold, clean, broadcast, creator, night, cyber, arcade, anime }
 
 /// A look: colours, board, pieces and the kind of motion graphics behind the board.
 class ReelTemplate {
@@ -135,37 +181,168 @@ const List<ReelTemplate> kReelTemplates = [
     pieceSet: 'cburnett',
     music: ReelMusic.lofi,
   ),
+  ReelTemplate(
+    id: 'broadcast',
+    name: 'Pro Broadcast',
+    tagline: 'TV-style, blue & amber, eval bar',
+    style: ReelStyle.broadcast,
+    bg1: Color(0xFF071226),
+    bg2: Color(0xFF0F2C5A),
+    accent: Color(0xFFFFB400),
+    accent2: Color(0xFF4DA3FF),
+    boardLight: Color(0xFFDCE6F5),
+    boardDark: Color(0xFF3F6FB0),
+    text: Color(0xFFFFFFFF),
+    pieceSet: 'cburnett',
+    music: ReelMusic.edm,
+  ),
+  ReelTemplate(
+    id: 'creator',
+    name: 'Creator Green',
+    tagline: 'Chess.com look, bold yellow captions',
+    style: ReelStyle.creator,
+    bg1: Color(0xFF1F1D1B),
+    bg2: Color(0xFF302E2B),
+    accent: Color(0xFF81B64C),
+    accent2: Color(0xFFF7C631),
+    boardLight: Color(0xFFEEEED2),
+    boardDark: Color(0xFF769656),
+    text: Color(0xFFFFFFFF),
+    pieceSet: 'cburnett',
+    music: ReelMusic.darkTrap,
+  ),
+  ReelTemplate(
+    id: 'night',
+    name: 'Night Analysis',
+    tagline: 'Lichess-style dark, calm blue',
+    style: ReelStyle.night,
+    bg1: Color(0xFF111111),
+    bg2: Color(0xFF1B1B1B),
+    accent: Color(0xFF3692E7),
+    accent2: Color(0xFF9BD1FF),
+    boardLight: Color(0xFFF0D9B5),
+    boardDark: Color(0xFFB58863),
+    text: Color(0xFFEDEDED),
+    pieceSet: 'cburnett',
+    music: ReelMusic.lofi,
+  ),
+  ReelTemplate(
+    id: 'cyber',
+    name: 'Cyber Glitch',
+    tagline: 'Heavy glitch, cyan & yellow',
+    style: ReelStyle.cyber,
+    bg1: Color(0xFF02060F),
+    bg2: Color(0xFF0A1A33),
+    accent: Color(0xFF00F0FF),
+    accent2: Color(0xFFFFE600),
+    boardLight: Color(0xFF7FA6B8),
+    boardDark: Color(0xFF0E2A3A),
+    text: Color(0xFFFFFFFF),
+    pieceSet: 'alpha',
+    music: ReelMusic.drill,
+  ),
+  ReelTemplate(
+    id: 'arcade',
+    name: 'Arcade Pixel',
+    tagline: '8-bit, pixel pieces, chiptune',
+    style: ReelStyle.arcade,
+    bg1: Color(0xFF0A0A23),
+    bg2: Color(0xFF1B1647),
+    accent: Color(0xFF39FF14),
+    accent2: Color(0xFFFF4DFF),
+    boardLight: Color(0xFFB8B5FF),
+    boardDark: Color(0xFF4B3FA8),
+    text: Color(0xFFFFFFFF),
+    pieceSet: 'pixel',
+    music: ReelMusic.chiptune,
+  ),
+  ReelTemplate(
+    id: 'anime',
+    name: 'Anime Hype',
+    tagline: 'Speed lines, pink & orange',
+    style: ReelStyle.anime,
+    bg1: Color(0xFF2B0B3F),
+    bg2: Color(0xFFD9266B),
+    accent: Color(0xFFFFD23F),
+    accent2: Color(0xFFFF5EA8),
+    boardLight: Color(0xFFFFE9F3),
+    boardDark: Color(0xFFD96CA3),
+    text: Color(0xFFFFFFFF),
+    pieceSet: 'cburnett',
+    music: ReelMusic.edm,
+  ),
 ];
 
-const List<String> kReelPieceSets = ['cburnett', 'merida', 'alpha', 'staunty', 'celtic', 'fantasy', 'pixel'];
+const List<Color> kReelAccents = [
+  Color(0xFFFF2A3D), Color(0xFFFF8A00), Color(0xFFF2B93B), Color(0xFF39D353), Color(0xFF00E5FF), Color(0xFF3B82F6), Color(0xFFA855F7), Color(0xFFFF4DB8),
+];
+const List<String> kReelAccentNames = ['Red', 'Orange', 'Gold', 'Green', 'Cyan', 'Blue', 'Purple', 'Pink'];
+
+const List<String> kReelPieceSets = [
+  'cburnett', 'merida', 'alpha', 'staunty', 'celtic', 'fantasy', 'pixel', 'anarcandy', 'caliente', 'california', 'cardinal', 'chess7', 'chessnut',
+  'companion', 'cooke', 'dubrovny', 'firi', 'fresca', 'gioco', 'governor', 'horsey', 'icpieces', 'spatial',
+];
 
 /// Everything the admin can change in the studio.
 class ReelOptions {
   ReelTemplate template;
   ReelMusic music;
+  ReelSfxPack sfx;
   ReelPace pace;
+  PieceLook look;
+  Color? accent; // overrides the template's main colour
   String pieceSet;
   String title; // intro headline
+  String hook; // intro sub-headline ("" = made automatically)
   String handle; // outro call to action
-  bool flipped, showCaptured, showMoveText;
+  bool flipped, showCaptured, showMoveText, captions, evalBar, quiz;
+  double maxMoveSeconds; // length budget for the moves (12 = quick, 26 = standard, 38 = long)
   ReelOptions({
     required this.template,
     required this.music,
+    this.sfx = ReelSfxPack.wood,
     this.pace = ReelPace.normal,
+    this.look = PieceLook.original,
+    this.accent,
     required this.pieceSet,
     this.title = 'GAME OF THE DAY',
+    this.hook = '',
     this.handle = '@DarkRoot',
     this.flipped = false,
     this.showCaptured = true,
     this.showMoveText = true,
+    this.captions = true,
+    this.evalBar = true,
+    this.quiz = false,
+    this.maxMoveSeconds = 26,
   });
 
-  factory ReelOptions.forTemplate(ReelTemplate t) => ReelOptions(template: t, music: t.music, pieceSet: t.pieceSet);
+  factory ReelOptions.forTemplate(ReelTemplate t) => ReelOptions(
+        template: t,
+        music: t.music,
+        pieceSet: t.pieceSet,
+        sfx: switch (t.style) {
+          ReelStyle.arcade => ReelSfxPack.arcade,
+          ReelStyle.phonk || ReelStyle.cyber => ReelSfxPack.bass,
+          ReelStyle.gold || ReelStyle.broadcast => ReelSfxPack.epic,
+          ReelStyle.neon || ReelStyle.anime => ReelSfxPack.glass,
+          _ => ReelSfxPack.wood,
+        },
+      );
+}
+
+/// A timed text pop-up ("QUEEN DOWN!", "BRILLIANT!!") shown over the video.
+class ReelCaption {
+  final double time, dur;
+  final String text;
+  final String kind; // plain | good | bad
+  const ReelCaption(this.time, this.dur, this.text, this.kind);
 }
 
 /// A sound effect placed on the video timeline (mixed into the music at export).
 class ReelSfx {
   final double time;
-  final String kind; // move | capture | check | mate | hit | whoosh | boom
+  /// move:n | capture:q | castle | promo | check | mate | tick | go | hit | whoosh | boom | cls:brilliant ...
+  final String kind;
   const ReelSfx(this.time, this.kind);
 }

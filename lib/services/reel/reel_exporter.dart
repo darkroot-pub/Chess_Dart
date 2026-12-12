@@ -52,7 +52,7 @@ class ReelExporter {
 
     try {
       progress(0, 'Making the music...');
-      final pcm = await MusicSynth.render(o.music, total, tl.movesStart, tl.sfx);
+      final pcm = await MusicSynth.render(o.music, total, tl.movesStart, tl.sfx, o.sfx);
 
       progress(0.02, 'Starting the encoder...');
       final bitrate = width >= 1000 ? 9000000 : 5000000;

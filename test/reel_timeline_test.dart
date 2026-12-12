@@ -28,7 +28,7 @@ void main() {
     }
     final o = ReelOptions.forTemplate(kReelTemplates.first);
     final tl = ReelTimeline.build(ReelSource(white: 'A', black: 'B', ucis: long), o);
-    expect(tl.movesEnd - tl.movesStart, lessThanOrEqualTo(ReelTimeline.maxMoveSeconds + 0.5));
+    expect(tl.movesEnd - tl.movesStart, lessThanOrEqualTo(o.maxMoveSeconds + 0.5));
   });
 
   test('music has the right length for every style', () async {
@@ -36,5 +36,32 @@ void main() {
       final pcm = await MusicSynth.render(m, 3.0, 1.0, const [ReelSfx(0, 'hit'), ReelSfx(1.2, 'capture'), ReelSfx(2.0, 'mate')]);
       expect(pcm.length, greaterThanOrEqualTo(3 * kReelSampleRate * 2));
     }
+  });
+
+  test('quiz mode inserts a countdown before the last move', () {
+    final o = ReelOptions.forTemplate(kReelTemplates.first)..quiz = true;
+    final tl = ReelTimeline.build(src, o);
+    expect(tl.quizStart, isNotNull);
+    expect(tl.quizEnd! - tl.quizStart!, greaterThan(2.5));
+    expect(tl.moves.last.start, tl.quizEnd);
+    expect(tl.sfx.where((e) => e.kind == 'tick').length, 3);
+    expect(tl.hook, contains('FIND'));
+  });
+
+  test('captions, hook and piece sounds are produced', () {
+    final o = ReelOptions.forTemplate(kReelTemplates.first);
+    final tl = ReelTimeline.build(src, o);
+    expect(tl.hook, isNotEmpty);
+    expect(tl.captions.any((c) => c.text == 'FIRST BLOOD'), isTrue);
+    expect(tl.sfx.any((e) => e.kind.startsWith('move:n')), isTrue); // Nf3 / Nc6
+    expect(tl.sfx.any((e) => e.kind.startsWith('capture:')), isTrue);
+  });
+
+  test('every template and sound pack renders audio', () async {
+    for (final pack in ReelSfxPack.values) {
+      final pcm = await MusicSynth.render(ReelMusic.none, 2.0, 0.5, const [ReelSfx(0.1, 'move:n'), ReelSfx(0.4, 'capture:q'), ReelSfx(0.8, 'castle'), ReelSfx(1.0, 'promo'), ReelSfx(1.3, 'check'), ReelSfx(1.5, 'cls:blunder'), ReelSfx(1.7, 'tick')], pack);
+      expect(pcm.length, greaterThanOrEqualTo(2 * kReelSampleRate * 2));
+    }
+    expect(kReelTemplates.length, greaterThanOrEqualTo(10));
   });
 }

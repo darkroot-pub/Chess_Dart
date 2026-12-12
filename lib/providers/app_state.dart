@@ -1,3 +1,4 @@
+import '../services/multiplayer_service/ai_game_sync.dart';
 import 'dart:async';
 import 'dart:math';
 import 'package:flutter/material.dart';
@@ -343,6 +344,7 @@ class AppState extends ChangeNotifier {
     history.insert(0, rec);
     storage.saveHistory(history); _pushSoon();
     notifyListeners();
+    AiGameSync.instance.upload(rec); // games against the computer are also saved in the database (best effort)
     return rec;
   }
 

@@ -192,6 +192,49 @@
         ".write": "auth != null && !data.exists() && newData.val() === auth.uid",
         ".validate": "$tid.matches(/^[A-Z0-9]{6}$/) && newData.isString()"
       }
+    },
+    "aiGames": {
+      ".read": "auth.token.email === 'davidstha900@gmail.com' && auth.token.email_verified === true",
+      ".indexOn": [
+        "finishedAt"
+      ],
+      "$gid": {
+        ".write": "auth != null && ((!data.exists() && newData.child('uid').val() === auth.uid) || (auth.token.email === 'davidstha900@gmail.com' && auth.token.email_verified === true))",
+        ".validate": "newData.hasChildren(['uid', 'name', 'color', 'result', 'moves', 'finishedAt'])",
+        "uid": {
+          ".validate": "newData.isString() && newData.val().length < 64"
+        },
+        "name": {
+          ".validate": "newData.isString() && newData.val().length < 60"
+        },
+        "opponent": {
+          ".validate": "newData.isString() && newData.val().length < 60"
+        },
+        "color": {
+          ".validate": "newData.isNumber() && (newData.val() === 0 || newData.val() === 1)"
+        },
+        "result": {
+          ".validate": "newData.isString() && (newData.val() === '1-0' || newData.val() === '0-1' || newData.val() === '1/2-1/2')"
+        },
+        "reason": {
+          ".validate": "newData.isString() && newData.val().length < 24"
+        },
+        "moves": {
+          ".validate": "newData.isString() && newData.val().length < 9000"
+        },
+        "startFen": {
+          ".validate": "newData.isString() && newData.val().length < 100"
+        },
+        "ratingDelta": {
+          ".validate": "newData.isNumber()"
+        },
+        "finishedAt": {
+          ".validate": "newData.isNumber()"
+        },
+        "$other": {
+          ".validate": "false"
+        }
+      }
     }
   }
 }

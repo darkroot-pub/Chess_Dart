@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:provider/provider.dart';
 import '../widgets/cards/analysis_overlay.dart';
 import '../widgets/cards/challenge_banner.dart';
 import 'nav.dart';
@@ -12,7 +13,9 @@ import '../screens/splash/splash_screen.dart';
 import '../screens/multiplayer/online_game_screen.dart';
 import '../screens/tournament/tournament_detail_screen.dart';
 import '../screens/tournament/tournaments_screen.dart';
+import '../services/multiplayer_service/ai_game_sync.dart';
 import '../services/notification_service.dart';
+import '../providers/app_state.dart';
 import '../services/tournament_service/tournament_watcher.dart';
 
 class DarkChessApp extends StatelessWidget {
@@ -51,6 +54,7 @@ class _MainShellState extends State<MainShell> {
     ns.onTap = _openPayload;
     await ns.init();
     await TournamentWatcher.instance.start();
+    if (mounted) AiGameSync.instance.syncPending(List.of(context.read<AppState>().history));
     final launch = await ns.launchPayload();
     if (launch != null) _openPayload(launch);
   }
