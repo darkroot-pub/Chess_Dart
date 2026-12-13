@@ -4,6 +4,7 @@ import 'dart:ui' as ui;
 import 'package:flutter/services.dart';
 import 'package:path_provider/path_provider.dart';
 import 'music_synth.dart';
+import 'reel_assets.dart';
 import 'reel_models.dart';
 import 'reel_painter.dart';
 import 'reel_timeline.dart';
@@ -34,6 +35,7 @@ class ReelExporter {
     required ReelSource src,
     required ReelOptions o,
     required PieceAtlas atlas,
+    required ReelAssets assets,
     int width = 720,
     int height = 1280,
     int fps = 30,
@@ -47,7 +49,7 @@ class ReelExporter {
     final outPath = '${dir.path}/reel_$stamp.mp4';
     final total = tl.total;
     final frames = (total * fps).ceil();
-    final painter = ReelPainter(tl: tl, src: src, o: o, atlas: atlas);
+    final painter = ReelPainter(tl: tl, src: src, o: o, atlas: atlas, assets: assets);
     final size = ui.Size(width.toDouble(), height.toDouble());
 
     try {

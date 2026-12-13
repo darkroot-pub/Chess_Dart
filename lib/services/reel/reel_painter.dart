@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 import 'package:vector_graphics/vector_graphics.dart';
 import '../chess_service/chess_game.dart';
+import 'reel_assets.dart';
 import 'reel_models.dart';
 import 'reel_timeline.dart';
 
@@ -104,12 +105,14 @@ class ReelPainter extends CustomPainter {
   final ReelSource src;
   final ReelOptions o;
   final PieceAtlas atlas;
+  final ReelAssets assets;
   final double Function()? clock;
 
-  ReelPainter({required this.tl, required this.src, required this.o, required this.atlas, this.clock, Listenable? repaint}) : super(repaint: repaint);
+  ReelPainter({required this.tl, required this.src, required this.o, required this.atlas, required this.assets, this.clock, Listenable? repaint}) : super(repaint: repaint);
 
   ReelTemplate get T => o.template;
   Color get _acc => o.accent ?? o.template.accent;
+  String get _titleFont => o.titleFont ?? T.titleFont;
   bool get _light => T.style == ReelStyle.clean;
   Color get _fg => T.text;
 
@@ -128,10 +131,12 @@ class ReelPainter extends CustomPainter {
   }
 
   void _text(Canvas c, String s, Offset p,
-      {double size = 40, Color? color, FontWeight w = FontWeight.w800, double ls = 0, double maxW = 980, double ax = 0, double ay = 0, double alpha = 1, double scale = 1, List<Shadow>? shadows}) {
+      {double size = 40, Color? color, FontWeight w = FontWeight.w800, double ls = 0, double maxW = 980, double ax = 0, double ay = 0, double alpha = 1, double scale = 1, List<Shadow>? shadows, String? font}) {
     if (alpha <= 0.003 || s.isEmpty) return;
+    final family = font ?? (size >= 44 ? _titleFont : T.uiFont);
+    final single = family == 'Anton' || family == 'ArchivoBlack' || family == 'AnonymousPro';
     final tp = TextPainter(
-      text: TextSpan(text: s, style: TextStyle(fontSize: size, color: _a(color ?? _fg, alpha), fontWeight: w, letterSpacing: ls, height: 1.0, shadows: shadows)),
+      text: TextSpan(text: s, style: TextStyle(fontFamily: family, fontSize: size, color: _a(color ?? _fg, alpha), fontWeight: single ? FontWeight.w400 : w, letterSpacing: ls, height: 1.0, shadows: shadows)),
       textDirection: TextDirection.ltr,
       maxLines: 1,
       ellipsis: '…',
@@ -150,6 +155,10 @@ class ReelPainter extends CustomPainter {
     atlas.look = o.look;
     atlas.tintA = _acc;
     atlas.tintB = T.accent2;
+    if (T.style == ReelStyle.review) {
+      _paintReview(canvas, size, t);
+      return;
+    }
     canvas.save();
     canvas.scale(size.width / W, size.height / H);
     canvas.clipRect(const Rect.fromLTWH(0, 0, W, H));
@@ -183,7 +192,8 @@ class ReelPainter extends CustomPainter {
 
     _background(canvas, t, pulse);
 
-    final appear = _c01((t - 2.2) / 0.7);
+    final introEnd = tl.introLen;
+    final appear = _c01((t - (introEnd - 0.8)) / 0.7);
     final shake = (n > 0 && tl.moves.last.mate && t > tl.movesEnd) ? 14 * math.exp(-(t - tl.movesEnd) * 5) * math.sin((t - tl.movesEnd) * 60) : 0.0;
 
     // header
@@ -222,7 +232,11 @@ class ReelPainter extends CustomPainter {
     _quiz(canvas, t, turn);
 
     // overlays
-    if (t < 2.95) _intro(canvas, t);
+    if (introEnd > 4) {
+      if (t < introEnd) _cinematicIntro(canvas, t);
+    } else if (t < 2.95) {
+      _intro(canvas, t);
+    }
     if (t >= tl.movesEnd) _outro(canvas, t - tl.movesEnd);
 
     // glitch bars, scanlines, vignette, flashes
@@ -235,14 +249,9 @@ class ReelPainter extends CustomPainter {
     c.drawRect(const Rect.fromLTWH(0, 0, W, H), Paint()..shader = ui.Gradient.linear(const Offset(0, 0), const Offset(0, H), [T.bg1, T.bg2]));
     switch (T.style) {
       case ReelStyle.phonk:
-        final stripe = Paint()..color = _a(_acc, 0.07 + 0.05 * pulse);
-        for (var i = -2; i < 12; i++) {
-          final x = ((i * 240 + t * (80 + 160 * pulse)) % 2880) - 500;
-          c.drawPath(Path()..moveTo(x, 0)..lineTo(x + 70, 0)..lineTo(x - 430, H)..lineTo(x - 500, H)..close(), stripe);
-        }
-        c.drawRect(const Rect.fromLTWH(0, 0, W, H),
-            Paint()..shader = ui.Gradient.radial(const Offset(W / 2, H), 1000 * (1 + 0.06 * pulse), [_a(_acc, 0.38), _a(_acc, 0)]));
-        _embers(c, t, T.accent2, 46);
+        _bgPhonk(c, t, pulse);
+      case ReelStyle.review:
+        break;
       case ReelStyle.neon:
         c.drawCircle(const Offset(W / 2, 360), 250, Paint()..shader = ui.Gradient.linear(const Offset(0, 110), const Offset(0, 610), [T.accent2, const Color(0xFFFF9A3D)]));
         final bar = Paint()..color = T.bg1;
@@ -266,14 +275,7 @@ class ReelPainter extends CustomPainter {
         c.drawRect(const Rect.fromLTWH(0, 0, W, H), Paint()..shader = ui.Gradient.radial(const Offset(W / 2, 360), 700, [_a(T.accent2, 0.22 + 0.1 * pulse), _a(T.accent2, 0)]));
         _embers(c, t, _acc, 22);
       case ReelStyle.gold:
-        c.drawRect(const Rect.fromLTWH(0, 0, W, H), Paint()..shader = ui.Gradient.radial(const Offset(W / 2, H / 2), 1100, [_a(_acc, 0.26 + 0.08 * pulse), _a(_acc, 0)]));
-        final ray = Paint()..color = _a(T.accent2, 0.05);
-        for (var i = 0; i < 14; i++) {
-          final a = i * math.pi / 7 + t * 0.05;
-          final a2 = a + 0.12;
-          c.drawPath(Path()..moveTo(W / 2, H / 2)..lineTo(W / 2 + 1700 * math.cos(a), H / 2 + 1700 * math.sin(a))..lineTo(W / 2 + 1700 * math.cos(a2), H / 2 + 1700 * math.sin(a2))..close(), ray);
-        }
-        _embers(c, t, T.accent2, 36);
+        _bgGold(c, t, pulse);
       case ReelStyle.broadcast:
         for (var i = 0; i < 6; i++) {
           final y = ((i * 400 + t * 70) % 2400) - 300;
@@ -572,7 +574,7 @@ class ReelPainter extends CustomPainter {
   }
 
   double _measure(String s, double size) {
-    final tp = TextPainter(text: TextSpan(text: s, style: TextStyle(fontSize: size, fontWeight: FontWeight.w900, letterSpacing: 2)), textDirection: TextDirection.ltr)..layout();
+    final tp = TextPainter(text: TextSpan(text: s, style: TextStyle(fontFamily: _titleFont, fontSize: size, fontWeight: FontWeight.w400, letterSpacing: 2)), textDirection: TextDirection.ltr)..layout();
     return tp.width;
   }
 
@@ -741,6 +743,535 @@ class ReelPainter extends CustomPainter {
         c.restore();
       }
     }
+  }
+
+  // ------------------------------------------------------------------ image helpers
+  void _cover(Canvas c, ui.Image? img, {double alpha = 1, double zoom = 1, Offset pan = Offset.zero, ColorFilter? filter, BlendMode mode = BlendMode.srcOver}) {
+    if (img == null || alpha <= 0.003) return;
+    final iw = img.width.toDouble(), ih = img.height.toDouble();
+    final sc = math.max(W / iw, H / ih) * zoom;
+    final dw = iw * sc, dh = ih * sc;
+    final paint = Paint()
+      ..filterQuality = FilterQuality.medium
+      ..blendMode = mode
+      ..color = Color.fromARGB((255 * _c01(alpha)).round(), 255, 255, 255);
+    if (filter != null) paint.colorFilter = filter;
+    c.drawImageRect(img, Rect.fromLTWH(0, 0, iw, ih), Rect.fromLTWH((W - dw) / 2 + pan.dx, (H - dh) / 2 + pan.dy, dw, dh), paint);
+  }
+
+  /// Maps the brightness of a picture onto a colour ramp (colour grading).
+  ColorFilter _grade(Color shadow, Color high) {
+    final kr = high.r - shadow.r, kg = high.g - shadow.g, kb = high.b - shadow.b;
+    return ColorFilter.matrix([
+      kr * 0.299, kr * 0.587, kr * 0.114, 0, shadow.r * 255,
+      kg * 0.299, kg * 0.587, kg * 0.114, 0, shadow.g * 255,
+      kb * 0.299, kb * 0.587, kb * 0.114, 0, shadow.b * 255,
+      0, 0, 0, 1, 0,
+    ]);
+  }
+
+  ColorFilter get _sceneGrade => switch (T.style) {
+        ReelStyle.phonk => _grade(const Color(0xFF060102), const Color(0xFFFF4A3D)),
+        ReelStyle.gold => _grade(const Color(0xFF0A0602), const Color(0xFFFFD98A)),
+        _ => _grade(const Color(0xFF060B12), const Color(0xFFD2E4F2)),
+      };
+
+  void _grain(Canvas c, double t, double a) {
+    final g = assets['grain'];
+    if (g == null || a <= 0) return;
+    final f = (t * 24).floor();
+    final m = Matrix4.translationValues(_h(f) * 128, _h(f + 99) * 128, 0)..multiply(Matrix4.diagonal3Values(4, 4, 1));
+    c.drawRect(
+        const Rect.fromLTWH(0, 0, W, H),
+        Paint()
+          ..shader = ImageShader(g, TileMode.repeated, TileMode.repeated, m.storage, filterQuality: FilterQuality.low)
+          ..colorFilter = ColorFilter.mode(Color.fromARGB((255 * _c01(a)).round(), 255, 255, 255), BlendMode.modulate));
+  }
+
+  void _dustOverlay(Canvas c, double t, double a) {
+    final d = assets['dust'];
+    if (d == null || a <= 0) return;
+    final f = (t * 10).floor();
+    c.save();
+    if (_h(f) > 0.5) {
+      c.translate(W, 0);
+      c.scale(-1, 1);
+    }
+    _cover(c, d, alpha: a * (0.45 + 0.55 * _h(f + 3)), pan: Offset((_h(f + 1) - 0.5) * 50, (_h(f + 2) - 0.5) * 50), zoom: 1.06);
+    c.restore();
+  }
+
+  void _vignette(Canvas c, double a) {
+    c.drawRect(const Rect.fromLTWH(0, 0, W, H), Paint()..shader = ui.Gradient.radial(const Offset(W / 2, H / 2), 1250, [_a(Colors.black, 0), _a(Colors.black, a)], [0.5, 1.0]));
+  }
+
+  // ------------------------------------------------------------------ photographic backgrounds
+  void _bgPhonk(Canvas c, double t, double pulse) {
+    c.drawRect(const Rect.fromLTWH(0, 0, W, H), Paint()..color = const Color(0xFF070607));
+    _cover(c, assets['concrete'], zoom: 1.12, pan: Offset(math.sin(t * 0.25) * 30, t * 4 % 60 - 30), filter: _grade(const Color(0xFF020101), const Color(0xFF8A6F6F)));
+    _cover(c, assets['leak'], alpha: 0.30 + 0.28 * pulse, filter: ColorFilter.mode(_acc, BlendMode.modulate), mode: BlendMode.screen, zoom: 1.1 + 0.04 * math.sin(t * 0.7));
+    c.drawRect(const Rect.fromLTWH(0, 0, W, H), Paint()..shader = ui.Gradient.linear(const Offset(0, H * 0.55), const Offset(0, H), [_a(_acc, 0), _a(_acc, 0.22 + 0.1 * pulse)]));
+    _dustOverlay(c, t, 0.55);
+    _grain(c, t, 0.5);
+  }
+
+  void _bgGold(Canvas c, double t, double pulse) {
+    c.drawRect(const Rect.fromLTWH(0, 0, W, H), Paint()..color = const Color(0xFF060504));
+    _cover(c, assets['marble'], zoom: 1.2 + 0.03 * math.sin(t * 0.2), pan: Offset(math.sin(t * 0.18) * 24, math.cos(t * 0.15) * 24), filter: _grade(const Color(0xFF040302), const Color(0xFFFFD27A)), alpha: 0.9);
+    c.drawRect(const Rect.fromLTWH(0, 0, W, H), Paint()..shader = ui.Gradient.radial(const Offset(W / 2, H * 0.48), 900, [_a(_acc, 0.16 + 0.06 * pulse), _a(Colors.black, 0)]));
+    _dustOverlay(c, t, 0.4);
+    _grain(c, t, 0.4);
+  }
+
+  // ------------------------------------------------------------------ cinematic intro (photo scenes, 6 s)
+  void _cinematicIntro(Canvas c, double t) {
+    final T0 = tl.introLen;
+    final out = 1 - _inOut((t - (T0 - 0.7)) / 0.6);
+    if (out <= 0) return;
+    final grade = _sceneGrade;
+    c.drawRect(const Rect.fromLTWH(0, 0, W, H), Paint()..color = _a(Colors.black, out));
+    double vis(double a, double b) => math.min(_c01((t - a) / 0.6), 1 - _c01((t - (b - 0.6)) / 0.6)).toDouble();
+    final aA = vis(-0.6, 0.44 * T0), aB = vis(0.34 * T0, 0.72 * T0), aC = vis(0.62 * T0, T0 + 0.5);
+    _cover(c, assets['sceneA'], alpha: aA * out, zoom: 1.05 + 0.045 * t, pan: Offset(-18 * t, 0), filter: grade);
+    final tb = t - 0.34 * T0;
+    _cover(c, assets['sceneB'], alpha: aB * out, zoom: 1.16 - 0.03 * tb, pan: Offset(22 * tb, 0), filter: grade);
+    final tc = t - 0.62 * T0;
+    _cover(c, assets['sceneC'], alpha: aC * out, zoom: 1.0 + 0.03 * tc, filter: grade);
+    // light leaks flash on the cuts
+    for (final cut in [0.36 * T0, 0.66 * T0]) {
+      final e = t - cut;
+      if (e > 0 && e < 0.7) _cover(c, assets['leak'], alpha: 0.7 * math.exp(-e * 5) * out, filter: ColorFilter.mode(T.style == ReelStyle.review ? const Color(0xFFBFD8FF) : _acc, BlendMode.modulate), mode: BlendMode.screen);
+    }
+    _vignette(c, 0.7 * out);
+
+    const shadow = [Shadow(color: Color(0xCC000000), blurRadius: 32)];
+    // brand + title
+    final e1 = _outCubic((t - 0.45) / 0.8);
+    final brandA = e1 * (1 - _c01((t - 0.42 * T0) / 0.35)) * out;
+    _text(c, 'DARKCHESS', Offset(W / 2, 900 - (1 - e1) * 40), size: 104, ls: 24, ax: 0, ay: 0, alpha: brandA, color: Colors.white, shadows: shadow, font: _titleFont, maxW: 1040);
+    _text(c, o.title.toUpperCase(), Offset(W / 2, 1010), size: 32, ls: 16, ax: 0, ay: 0, alpha: brandA * 0.9, color: T.style == ReelStyle.review ? const Color(0xFFCFE3F5) : _acc, font: T.uiFont, w: FontWeight.w700);
+    c.drawRect(Rect.fromCenter(center: const Offset(W / 2, 1070), width: 260 * e1, height: 3), Paint()..color = _a(Colors.white, brandA * 0.7));
+
+    // the two players
+    final inB = _outCubic((t - 0.40 * T0) / 0.55);
+    final nb = inB * (1 - _c01((t - 0.70 * T0) / 0.35)) * out;
+    if (nb > 0) {
+      _text(c, src.white.toUpperCase(), Offset(90 - (1 - inB) * 220, 720), size: 104, ls: 1, ax: -1, ay: 0, alpha: nb, color: Colors.white, shadows: shadow, maxW: 920, font: _titleFont);
+      if (src.whiteRating != null) _text(c, 'RATING ${src.whiteRating}', Offset(94 - (1 - inB) * 220, 800), size: 30, ls: 6, ax: -1, ay: 0, alpha: nb * 0.8, color: const Color(0xFFCFE3F5), font: T.uiFont, w: FontWeight.w700);
+      c.drawRect(Rect.fromLTWH(94, 905, 880 * inB, 3), Paint()..color = _a(_acc, nb));
+      _text(c, 'VS', Offset(94, 965), size: 44, ls: 14, ax: -1, ay: 0, alpha: nb, color: _acc, shadows: shadow, font: _titleFont);
+      _text(c, src.black.toUpperCase(), Offset(990 + (1 - inB) * 220, 1140), size: 104, ls: 1, ax: 1, ay: 0, alpha: nb, color: Colors.white, shadows: shadow, maxW: 920, font: _titleFont);
+      if (src.blackRating != null) _text(c, 'RATING ${src.blackRating}', Offset(986 + (1 - inB) * 220, 1220), size: 30, ls: 6, ax: 1, ay: 0, alpha: nb * 0.8, color: const Color(0xFFCFE3F5), font: T.uiFont, w: FontWeight.w700);
+    }
+
+    // emblem + hook on the fallen-pieces scene
+    final cA = _c01((t - 0.64 * T0) / 0.45) * out;
+    if (cA > 0) {
+      final grow = _outBack((t - 0.66 * T0) / 0.6);
+      const ctr = Offset(W / 2, 900);
+      final r = 205 * grow;
+      c.drawCircle(ctr, r + 26, Paint()..color = _a(_acc, 0.20 * cA));
+      for (var i = 0; i < 2; i++) {
+        final e = ((t * 0.7) + i * 0.5) % 1.0;
+        c.drawCircle(ctr, r + 20 + 130 * e, Paint()
+          ..color = _a(_acc, 0.5 * (1 - e) * cA)
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 4);
+      }
+      c.drawCircle(ctr, r, Paint()..color = _a(const Color(0xFF0B0B0D), cA));
+      final em = assets['emblem'];
+      if (em != null && r > 4) {
+        c.save();
+        c.clipPath(Path()..addOval(Rect.fromCircle(center: ctr, radius: r - 6)));
+        c.drawImageRect(em, Rect.fromLTWH(0, 0, em.width.toDouble(), em.height.toDouble()), Rect.fromCircle(center: ctr, radius: (r - 6) * 1.18), Paint()
+          ..filterQuality = FilterQuality.high
+          ..color = _a(Colors.white, cA));
+        c.restore();
+      }
+      c.drawCircle(ctr, r, Paint()
+        ..color = _a(Colors.white, 0.9 * cA)
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 6);
+      _text(c, tl.hook, const Offset(W / 2, 1210), size: 46, ls: 4, ax: 0, ay: 0, alpha: cA * _outCubic((t - 0.74 * T0) / 0.4), color: Colors.white, shadows: shadow, maxW: 960, font: _titleFont);
+      if (src.event.isNotEmpty) _text(c, src.event.toUpperCase(), const Offset(W / 2, 1290), size: 28, ls: 8, ax: 0, ay: 0, alpha: cA * 0.8, color: const Color(0xFFCFE3F5), font: T.uiFont, w: FontWeight.w700, maxW: 960);
+    }
+    _dustOverlay(c, t, 0.9 * out);
+    _grain(c, t, 0.55 * out);
+    if (t < 0.3) c.drawRect(const Rect.fromLTWH(0, 0, W, H), Paint()..color = _a(Colors.black, 1 - t / 0.3));
+  }
+
+  // ------------------------------------------------------------------ REVIEW layout (cream, like the in-app Game Review)
+  static const double rbx = 105, rby = 258, rbs = 918, rsq = rbs / 8;
+  static const Color _paper = Color(0xFFF5F5EE), _ink = Color(0xFF1C1C1A), _mute = Color(0xFF8E8E88);
+
+  Rect _rSq(int s) {
+    final f = s & 7, r = s >> 3;
+    final col = o.flipped ? 7 - f : f;
+    final row = o.flipped ? r : 7 - r;
+    return Rect.fromLTWH(rbx + col * rsq, rby + row * rsq, rsq, rsq);
+  }
+
+  static const Map<String, Color> _classColor = {
+    'brilliant': Color(0xFF1BACA6), 'great': Color(0xFF5B8BB9), 'best': Color(0xFF26C281), 'excellent': Color(0xFF26C281),
+    'good': Color(0xFF26C281), 'book': Color(0xFF8E8E88), 'inaccuracy': Color(0xFFF5C518), 'mistake': Color(0xFFF59E1D),
+    'miss': Color(0xFFE5737B), 'blunder': Color(0xFFE5393B),
+  };
+  static const List<String> _statOrder = ['blunder', 'miss', 'mistake', 'inaccuracy', 'good', 'excellent', 'best', 'great', 'brilliant'];
+
+  double _tw(String s, double size, {FontWeight w = FontWeight.w700, double ls = 0, String? font}) {
+    final tp = TextPainter(text: TextSpan(text: s, style: TextStyle(fontFamily: font ?? T.uiFont, fontSize: size, fontWeight: w, letterSpacing: ls)), textDirection: TextDirection.ltr)..layout();
+    return tp.width;
+  }
+
+  String _sqName(int s) => '${String.fromCharCode(97 + (s & 7))}${(s >> 3) + 1}';
+
+  String _longMove(ReelMove m) {
+    if (m.rookFrom >= 0) return ((m.to & 7) == 6 ? '0—0' : '0—0—0') + (m.mate ? '#' : (m.check ? '+' : ''));
+    final cap = m.captured != 0 || (m.capSq >= 0 && m.capSq != m.to);
+    const letters = '?PNBRQK';
+    final promo = m.promoTo != 0 ? '=${letters[pieceType(m.promoTo)]}' : '';
+    return '${_sqName(m.from)}${cap ? 'x' : '—'}${_sqName(m.to)}$promo${m.mate ? '#' : (m.check ? '+' : '')}';
+  }
+
+  /// Pieces a player has captured, with the material lead.
+  (List<int>, int) _capturedFor(int color, List<int> board) {
+    final start = tl.boards[0];
+    int count(List<int> b, int p) => b.where((x) => x == p).length;
+    final taken = <int>[];
+    var gain = 0, loss = 0;
+    for (var type = kQ; type >= kP; type--) {
+      final opp = makePiece(type, 1 - color), own = makePiece(type, color);
+      final missingOpp = math.max(0, count(start, opp) - count(board, opp));
+      final missingOwn = math.max(0, count(start, own) - count(board, own));
+      for (var i = 0; i < missingOpp; i++) {
+        taken.add(opp);
+      }
+      gain += missingOpp * (kPieceValue[type] ?? 0);
+      loss += missingOwn * (kPieceValue[type] ?? 0);
+    }
+    return (taken, gain - loss);
+  }
+
+  void _capturedRow(Canvas c, int color, List<int> board, double right, double cy, double alpha) {
+    if (!o.showCaptured) return;
+    final (taken, adv) = _capturedFor(color, board);
+    var x = right;
+    if (adv > 0) {
+      _text(c, '$adv', Offset(x, cy), size: 26, ax: 1, ay: 0, color: _ink, alpha: alpha, font: 'Poppins');
+      x -= _tw('$adv', 26) + 10;
+    }
+    final shown = taken.length > 10 ? taken.sublist(0, 10) : taken;
+    for (var i = shown.length - 1; i >= 0; i--) {
+      atlas.draw(c, shown[i], Rect.fromLTWH(x - 34, cy - 17, 34, 34), alpha);
+      x -= 20;
+    }
+  }
+
+  void _arrow(Canvas c, Offset a, Offset b, Color col) {
+    final d = b - a;
+    final len = d.distance;
+    if (len < 12) return;
+    final dir = d / len;
+    final nrm = Offset(-dir.dy, dir.dx);
+    const w = 16.0, hw = 40.0, hl = 48.0;
+    final tip = b - dir * 8;
+    final base = tip - dir * hl;
+    final start = a + dir * 26;
+    c.drawPath(
+        Path()
+          ..moveTo(start.dx + nrm.dx * w / 2, start.dy + nrm.dy * w / 2)
+          ..lineTo(base.dx + nrm.dx * w / 2, base.dy + nrm.dy * w / 2)
+          ..lineTo(base.dx + nrm.dx * hw / 2, base.dy + nrm.dy * hw / 2)
+          ..lineTo(tip.dx, tip.dy)
+          ..lineTo(base.dx - nrm.dx * hw / 2, base.dy - nrm.dy * hw / 2)
+          ..lineTo(base.dx - nrm.dx * w / 2, base.dy - nrm.dy * w / 2)
+          ..lineTo(start.dx - nrm.dx * w / 2, start.dy - nrm.dy * w / 2)
+          ..close(),
+        Paint()..color = _a(col, 0.88));
+  }
+
+  int _uciSq(String u, int at) => (u.codeUnitAt(at + 1) - 49) * 8 + (u.codeUnitAt(at) - 97);
+
+  void _reviewBadge(Canvas c, String cls, Rect sq, double pop) {
+    final col = _classColor[cls];
+    if (col == null) return;
+    final ctr = Offset(sq.right - 10, sq.top + 10);
+    final r = 25.0 * pop;
+    c.drawCircle(ctr, r + 3, Paint()..color = _a(Colors.black, 0.25));
+    c.drawCircle(ctr, r, Paint()..color = col);
+    final sym = switch (cls) {
+      'best' => '★',
+      'good' => '✓',
+      'excellent' => '!',
+      'brilliant' => '!!',
+      'great' => '!',
+      'inaccuracy' => '?!',
+      'mistake' => '?',
+      'miss' => '✗',
+      'blunder' => '??',
+      _ => '',
+    };
+    if (cls == 'book') {
+      final p = Paint()..color = Colors.white;
+      c.drawRRect(RRect.fromRectAndRadius(Rect.fromCenter(center: ctr.translate(-6.5 * pop, 0), width: 11 * pop, height: 15 * pop), const Radius.circular(2)), p);
+      c.drawRRect(RRect.fromRectAndRadius(Rect.fromCenter(center: ctr.translate(6.5 * pop, 0), width: 11 * pop, height: 15 * pop), const Radius.circular(2)), p);
+    } else {
+      _text(c, sym, ctr, size: (sym.length > 1 ? 24 : 30) * pop, w: FontWeight.w800, color: Colors.white, ax: 0, ay: 0, font: 'Poppins');
+    }
+  }
+
+  void _graph(Canvas c, Rect box, double upto) {
+    c.drawRRect(RRect.fromRectAndRadius(box, const Radius.circular(8)), Paint()..color = const Color(0xFFE1E1DB));
+    final mid = box.center.dy;
+    final dash = Paint()
+      ..color = _a(_ink, 0.18)
+      ..strokeWidth = 2;
+    for (var x = box.left + 6; x < box.right - 6; x += 14) {
+      c.drawLine(Offset(x, mid), Offset(x + 7, mid), dash);
+    }
+    final ev = tl.evals;
+    final n = tl.moves.length;
+    if (ev == null || n == 0) return;
+    double yOf(double cp) => mid - (cp.clamp(-800.0, 800.0) / 800.0) * (box.height / 2 - 14);
+    double xOf(double i) => box.left + 10 + (box.width - 20) * (i / n);
+    final whole = upto.floor().clamp(0, n);
+    final frac = (upto - whole).clamp(0.0, 1.0);
+    final pts = <Offset>[for (var i = 0; i <= whole; i++) Offset(xOf(i.toDouble()), yOf(ev[i].toDouble()))];
+    if (whole < n && frac > 0) {
+      final cp = ev[whole] + (ev[whole + 1] - ev[whole]) * frac;
+      pts.add(Offset(xOf(whole + frac), yOf(cp)));
+    }
+    if (pts.length < 2) return;
+    final area = Path()..moveTo(pts.first.dx, mid);
+    for (final p in pts) {
+      area.lineTo(p.dx, p.dy);
+    }
+    area.lineTo(pts.last.dx, mid);
+    area.close();
+    c.drawPath(area, Paint()..color = _a(_ink, 0.18));
+    final line = Path()..moveTo(pts.first.dx, pts.first.dy);
+    for (final p in pts.skip(1)) {
+      line.lineTo(p.dx, p.dy);
+    }
+    c.drawPath(line, Paint()
+      ..color = _ink
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 3
+      ..strokeJoin = StrokeJoin.round);
+    final cl = src.classes;
+    if (cl != null) {
+      for (var i = 0; i < whole && i < cl.length; i++) {
+        final col = _classColor[cl[i]];
+        if (col != null && (cl[i] == 'mistake' || cl[i] == 'blunder' || cl[i] == 'miss' || cl[i] == 'brilliant')) {
+          c.drawCircle(Offset(xOf(i + 1.0), yOf(ev[i + 1].toDouble())), 7, Paint()..color = col);
+        }
+      }
+    }
+    c.drawCircle(pts.last, 9, Paint()..color = Colors.white);
+    c.drawCircle(pts.last, 9, Paint()
+      ..color = _ink
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 3);
+  }
+
+  void _rEvalBar(Canvas c, double cp) {
+    const x = 40.0, w = 26.0;
+    final prob = 1 / (1 + math.exp(-cp / 350));
+    final rr = RRect.fromRectAndRadius(const Rect.fromLTWH(x, rby, w, rbs), const Radius.circular(6));
+    c.save();
+    c.clipRRect(rr);
+    c.drawRect(const Rect.fromLTWH(x, rby, w, rbs), Paint()..color = _ink);
+    final wh = rbs * prob;
+    c.drawRect(o.flipped ? Rect.fromLTWH(x, rby, w, wh) : Rect.fromLTWH(x, rby + rbs - wh, w, wh), Paint()..color = const Color(0xFFEAEAE4));
+    c.restore();
+    final big = cp.abs() >= 9000;
+    final whiteAhead = cp >= 0;
+    final atTop = o.flipped ? whiteAhead : !whiteAhead;
+    _text(c, big ? 'M' : (cp.abs() / 100).toStringAsFixed(1), Offset(x + w / 2, atTop ? rby + 20 : rby + rbs - 20), size: 17, w: FontWeight.w800, color: whiteAhead ? _ink : const Color(0xFFEAEAE4), ax: 0, ay: 0, font: 'Poppins');
+  }
+
+  void _paintReview(Canvas canvas, Size size, double t) {
+    final c = canvas;
+    c.save();
+    c.scale(size.width / W, size.height / H);
+    c.clipRect(const Rect.fromLTWH(0, 0, W, H));
+    final n = tl.moves.length;
+    final k = tl.moveIndexAt(t);
+    final ReelMove? m = (k >= 0 && k < n) ? tl.moves[k] : null;
+    final local = m == null ? 0.0 : t - m.start;
+    final slideP = m == null ? 0.0 : _c01(local / m.slide);
+    final List<int> board;
+    final skip = <int>{};
+    if (k < 0) {
+      board = tl.boards[0];
+    } else if (k >= n) {
+      board = tl.boards[n];
+    } else if (slideP >= 1) {
+      board = tl.boards[k + 1];
+    } else {
+      board = tl.boards[k];
+      skip.addAll([m!.from, m.to]);
+      if (m.capSq >= 0) skip.add(m.capSq);
+      if (m.rookFrom >= 0) skip..add(m.rookFrom)..add(m.rookTo);
+    }
+    final doneCount = k < 0 ? 0 : (k >= n ? n : (slideP >= 1 ? k + 1 : k));
+    final lastDone = doneCount - 1;
+    final appear = _c01((t - (tl.introLen - 0.9)) / 0.8);
+    final tt = t - tl.movesEnd;
+
+    c.drawRect(const Rect.fromLTWH(0, 0, W, H), Paint()..color = _paper);
+
+    // ---- header + names
+    final topColor = o.flipped ? kWhite : kBlack, botColor = 1 - topColor;
+    String nameOf(int col) => (col == kWhite ? src.white : src.black).toUpperCase();
+    final winnerCol = src.result == '1-0' ? kWhite : (src.result == '0-1' ? kBlack : -1);
+    String tag(int col) => (tt > 0.3 && col == winnerCol) ? '${nameOf(col)} — WINNER' : nameOf(col);
+    _text(c, tag(topColor), const Offset(rbx, 205), size: 30, ls: 0.6, ax: -1, ay: 0, color: _ink, alpha: appear, font: 'Poppins', maxW: 560);
+    _capturedRow(c, topColor, board, rbx + rbs, 205, appear);
+    _text(c, tag(botColor), const Offset(rbx, 1226), size: 30, ls: 0.6, ax: -1, ay: 0, color: _ink, alpha: appear, font: 'Poppins', maxW: 560);
+    _capturedRow(c, botColor, board, rbx + rbs, 1226, appear);
+
+    // ---- eval bar
+    final evs = tl.evals;
+    if (o.evalBar && evs != null && appear > 0) {
+      final cp = k < 0 ? evs[0] : (k >= n ? evs[n] : evs[k] + (evs[k + 1] - evs[k]) * _inOut(slideP));
+      c.save();
+      c.saveLayer(null, Paint()..color = _a(Colors.white, appear));
+      _rEvalBar(c, cp.toDouble());
+      c.restore();
+      c.restore();
+    }
+
+    // ---- board
+    c.save();
+    final sc = 0.94 + 0.06 * _outCubic(appear);
+    c.translate(rbx + rbs / 2, rby + rbs / 2);
+    c.scale(sc);
+    c.translate(-(rbx + rbs / 2), -(rby + rbs / 2));
+    c.drawRRect(RRect.fromRectAndRadius(const Rect.fromLTWH(rbx, rby + 8, rbs, rbs), const Radius.circular(4)), Paint()
+      ..color = _a(Colors.black, 0.22 * appear)
+      ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 14));
+    final light = Paint()..color = _a(T.boardLight, appear), dark = Paint()..color = _a(T.boardDark, appear);
+    for (var s2 = 0; s2 < 64; s2++) {
+      c.drawRect(_rSq(s2), ((s2 & 7) + (s2 >> 3)).isOdd ? light : dark);
+    }
+    if (lastDone >= 0 && lastDone < n) {
+      final lm = tl.moves[lastDone];
+      c.drawRect(_rSq(lm.from), Paint()..color = _a(const Color(0xFFF7EC5E), 0.9 * appear));
+      c.drawRect(_rSq(lm.to), Paint()..color = _a(const Color(0xFFD9B93A), 0.95 * appear));
+      if (lm.mate) {
+        final ks = board.indexOf(makePiece(kK, 1 - pieceColor(lm.piece)));
+        if (ks >= 0) c.drawRect(_rSq(ks), Paint()..color = _a(const Color(0xFFF08A78), 0.95));
+      }
+    }
+    final ps = rsq * 0.9;
+    for (var s2 = 0; s2 < 64; s2++) {
+      final p = board[s2];
+      if (p == 0 || skip.contains(s2)) continue;
+      final col = o.flipped ? 7 - (s2 & 7) : (s2 & 7);
+      _pieceFlat(c, p, _rSq(s2).center, ps * _outBack((appear - col * 0.03) / 0.6));
+    }
+    if (m != null && slideP < 1) {
+      final capPiece = m.capSq >= 0 ? tl.boards[k][m.capSq] : 0;
+      if (capPiece != 0) {
+        final fade = slideP < 0.78 ? 1.0 : 1 - (slideP - 0.78) / 0.22;
+        _pieceFlat(c, capPiece, _rSq(m.capSq).center, ps * (0.7 + 0.3 * fade), alpha: fade);
+      }
+      if (m.rookFrom >= 0) {
+        _pieceFlat(c, tl.boards[k][m.rookFrom], Offset.lerp(_rSq(m.rookFrom).center, _rSq(m.rookTo).center, _inOut(slideP))!, ps);
+      }
+      var pos = Offset.lerp(_rSq(m.from).center, _rSq(m.to).center, _inOut(slideP))!;
+      if (pieceType(m.piece) == kN) pos = pos.translate(0, -math.sin(math.pi * slideP) * 40);
+      _pieceFlat(c, (slideP > 0.97 && m.promoTo != 0) ? m.promoTo : m.piece, pos, ps * (1 + 0.16 * math.sin(math.pi * slideP)));
+    }
+    // engine arrow: what the engine preferred when the played move was not the best
+    final bests = tl.bests;
+    if (bests != null && lastDone >= 0 && lastDone < n && (m == null || slideP >= 1 || k != lastDone)) {
+      final cls = tl.moves[lastDone].cls;
+      final b = lastDone < bests.length ? bests[lastDone] : null;
+      if (b != null && b.length >= 4 && cls != null && cls != 'best' && cls != 'brilliant' && cls != 'great' && cls != 'book') {
+        _arrow(c, _rSq(_uciSq(b, 0)).center, _rSq(_uciSq(b, 2)).center, const Color(0xFF26C281));
+      }
+    }
+    if (lastDone >= 0 && lastDone < n && tl.moves[lastDone].cls != null) {
+      final lm = tl.moves[lastDone];
+      final since = (m != null && identical(m, lm)) ? t - lm.land : 1.0;
+      if (since >= 0) _reviewBadge(c, lm.cls!, _rSq(lm.to), _outBack(since / 0.2));
+    }
+    c.restore();
+
+    // ---- move line + class label
+    if (n > 0 && t >= tl.movesStart - 0.1 && appear > 0.5) {
+      final idx = k >= n ? n - 1 : (k < 0 ? 0 : k);
+      final mv = tl.moves[idx];
+      final started = k >= n || (m != null && local >= 0);
+      if (started) {
+        final white = pieceColor(mv.piece) == kWhite;
+        final prefix = '${mv.number}${white ? '.' : '...'} ';
+        var x = rbx;
+        _text(c, prefix, Offset(x, 1308), size: 44, ax: -1, ay: 0, color: _ink, font: 'Poppins');
+        x += _tw(prefix, 44, w: FontWeight.w800) + 2;
+        if (pieceType(mv.piece) != kP) {
+          atlas.draw(c, mv.piece, Rect.fromLTWH(x - 2, 1308 - 24, 48, 48), 1);
+          x += 46;
+        }
+        final mtxt = _longMove(mv);
+        _text(c, mtxt, Offset(x, 1308), size: 44, ax: -1, ay: 0, color: _ink, font: 'Poppins');
+        x += _tw(mtxt, 44, w: FontWeight.w800) + 16;
+        final cls = mv.cls;
+        if (cls != null) _text(c, cls.toUpperCase(), Offset(x, 1308), size: 44, ax: -1, ay: 0, color: _classColor[cls] ?? _mute, font: 'Poppins');
+      }
+
+      // class counters of both players up to now
+      final cl = src.classes;
+      if (cl != null) {
+        final counts = [<String, int>{}, <String, int>{}];
+        for (var i = 0; i < doneCount && i < cl.length; i++) {
+          final col = (tl.startTurn + i) % 2;
+          counts[col][cl[i]] = (counts[col][cl[i]] ?? 0) + 1;
+        }
+        for (var col = 0; col < 2; col++) {
+          var y = 1356.0;
+          final x0 = col == 0 ? rbx : rbx + 459;
+          for (final key in _statOrder) {
+            final cnt = counts[col][key] ?? 0;
+            if (cnt == 0) continue;
+            c.drawCircle(Offset(x0 + 5, y), 5.5, Paint()..color = _classColor[key]!);
+            _text(c, '$cnt $key', Offset(x0 + 20, y), size: 22, ax: -1, ay: 0, color: _ink, font: 'Poppins');
+            y += 27;
+          }
+        }
+      }
+    }
+
+    // ---- evaluation graph
+    final prog = k >= n ? n.toDouble() : (doneCount + (m == null ? 0 : _c01(local / m.dur))).toDouble();
+    if (appear > 0) _graph(c, const Rect.fromLTWH(rbx, 1453, rbs, 191), prog);
+
+    // ---- logo + handle
+    _text(c, 'DarkChess', const Offset(W / 2, 1711), size: 46, ls: 1, ax: 0, ay: 0, color: _mute, alpha: appear, font: 'ArchivoBlack');
+    final cta = _c01((tt - 0.8) / 0.5);
+    if (cta > 0) _text(c, 'FOLLOW ${o.handle}', const Offset(W / 2, 1790), size: 30, ls: 5, ax: 0, ay: 0, color: _ink, alpha: cta, font: 'Poppins', maxW: 940);
+
+    // ---- result banner
+    if (tt >= 0) {
+      final e = _outCubic(tt / 0.45);
+      final head = _headline();
+      final score = src.result == '1-0' ? '1–0' : (src.result == '0-1' ? '0–1' : (src.result == '1/2-1/2' ? '½–½' : ''));
+      final who = winnerCol == -1 ? 'DRAW' : '${nameOf(winnerCol)} WINS';
+      c.drawRect(Rect.fromLTWH(0, -64 + 64 * e, W, 64), Paint()..color = const Color(0xFF4A4A46));
+      _text(c, '$score $head! $who'.trim(), Offset(W / 2, -32 + 64 * e), size: 26, ls: 1.5, ax: 0, ay: 0, color: Colors.white, font: 'Poppins', maxW: 1000);
+    }
+
+    // ---- cinematic intro on top, fading into the cream interface
+    if (t < tl.introLen) _cinematicIntro(c, t);
+    c.restore();
+  }
+
+  /// A piece without drop shadow (flat review look).
+  void _pieceFlat(Canvas c, int piece, Offset center, double size, {double alpha = 1}) {
+    if (size <= 1) return;
+    atlas.draw(c, piece, Rect.fromCenter(center: center, width: size, height: size), alpha);
   }
 
   // ------------------------------------------------------------------ finishing touches

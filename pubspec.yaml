@@ -38,6 +38,7 @@ flutter:
     - assets/sounds/
     - assets/images/
     - assets/data/
+    - assets/reel/
     - assets/character/kindred/
     - assets/pieces/alpha/
     - assets/pieces/anarcandy/
@@ -62,3 +63,34 @@ flutter:
     - assets/pieces/pixel/
     - assets/pieces/spatial/
     - assets/pieces/staunty/
+  fonts:
+    - family: Anton
+      fonts:
+        - asset: assets/fonts/Anton-Regular.ttf
+    - family: ArchivoBlack
+      fonts:
+        - asset: assets/fonts/ArchivoBlack-Regular.ttf
+    - family: Poppins
+      fonts:
+        - asset: assets/fonts/Poppins-Medium.ttf
+          weight: 500
+        - asset: assets/fonts/Poppins-Bold.ttf
+          weight: 700
+    - family: InterReel
+      fonts:
+        - asset: assets/fonts/Inter-Medium.otf
+          weight: 500
+        - asset: assets/fonts/Inter-Bold.otf
+          weight: 700
+        - asset: assets/fonts/Inter-ExtraBold.otf
+          weight: 800
+    - family: CrimsonText
+      fonts:
+        - asset: assets/fonts/CrimsonText-Regular.ttf
+        - asset: assets/fonts/CrimsonText-Bold.ttf
+          weight: 700
+        - asset: assets/fonts/CrimsonText-Italic.ttf
+          style: italic
+    - family: AnonymousPro
+      fonts:
+        - asset: assets/fonts/AnonymousPro-Regular.ttf

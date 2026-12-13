@@ -18,18 +18,19 @@ class ReelMove {
 
 /// The whole video as data: positions, move timing (snapped to the music's beat), captions and sound effects.
 class ReelTimeline {
-  static const double intro = 3.0, outroLen = 3.6;
+  static const double outroLen = 3.6;
 
   final List<List<int>> boards; // boards[i] = position before move i
   final List<ReelMove> moves;
   final int startTurn;
-  final double bpm, movesStart, movesEnd, total;
+  final double bpm, movesStart, movesEnd, total, introLen;
   final List<ReelSfx> sfx;
   final List<ReelCaption> captions;
   final List<int>? evals; // white centipawns per position (from Game Review), or null
   final double? quizStart, quizEnd; // "find the move" countdown before the last move
   final String hook;
-  const ReelTimeline(this.boards, this.moves, this.startTurn, this.bpm, this.movesStart, this.movesEnd, this.total, this.sfx, this.captions, this.evals, this.quizStart, this.quizEnd, this.hook);
+  final List<String?>? bests;
+  const ReelTimeline(this.boards, this.moves, this.startTurn, this.bpm, this.movesStart, this.movesEnd, this.total, this.introLen, this.sfx, this.captions, this.evals, this.bests, this.quizStart, this.quizEnd, this.hook);
 
   double get beat => 60 / bpm;
 
@@ -86,12 +87,18 @@ class ReelTimeline {
       w[idx] = at > 0 ? steps[at - 1] : 0.25;
     }
 
+    final intro = o.template.introSeconds;
     final movesStart = (intro / (beat * 2)).ceil() * beat * 2; // lands on a 2-beat boundary, where the music drops
     final classes = s.hasAnalysis ? s.classes : null;
     var t = movesStart;
     double? quizStart, quizEnd;
     final moves = <ReelMove>[];
-    final sfx = <ReelSfx>[const ReelSfx(0.0, 'hit'), const ReelSfx(1.55, 'hit'), ReelSfx(movesStart - 0.05, 'whoosh')];
+    final sfx = <ReelSfx>[
+      const ReelSfx(0.0, 'hit'),
+      ReelSfx(intro > 4 ? intro * 0.36 : 1.55, 'hit'),
+      if (intro > 4) ReelSfx(intro * 0.66, 'hit'),
+      ReelSfx(movesStart - 0.05, 'whoosh'),
+    ];
     for (var i = 0; i < n; i++) {
       final r = raw[i];
       final m = r.m;
@@ -195,7 +202,7 @@ class ReelTimeline {
       }
     }
 
-    return ReelTimeline(boards, moves, startTurn, bpm, movesStart, movesEnd, movesEnd + outroLen, sfx, caps, s.hasAnalysis ? s.evals : null, quizStart, quizEnd, hook);
+    return ReelTimeline(boards, moves, startTurn, bpm, movesStart, movesEnd, movesEnd + outroLen, intro, sfx, caps, s.hasAnalysis ? s.evals : null, s.hasAnalysis ? s.bests : null, quizStart, quizEnd, hook);
   }
 
   /// Index of the move whose slot contains [t], or -1 before the first / n after the last.

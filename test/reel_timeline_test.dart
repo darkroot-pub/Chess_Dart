@@ -62,6 +62,8 @@ void main() {
       final pcm = await MusicSynth.render(ReelMusic.none, 2.0, 0.5, const [ReelSfx(0.1, 'move:n'), ReelSfx(0.4, 'capture:q'), ReelSfx(0.8, 'castle'), ReelSfx(1.0, 'promo'), ReelSfx(1.3, 'check'), ReelSfx(1.5, 'cls:blunder'), ReelSfx(1.7, 'tick')], pack);
       expect(pcm.length, greaterThanOrEqualTo(2 * kReelSampleRate * 2));
     }
-    expect(kReelTemplates.length, greaterThanOrEqualTo(10));
+    expect(kReelTemplates.length, greaterThanOrEqualTo(11));
+    expect(kReelTemplates.first.id, 'review');
+    expect(ReelOptions.forTemplate(kReelTemplates.first).template.introSeconds, 6.0);
   });
 }

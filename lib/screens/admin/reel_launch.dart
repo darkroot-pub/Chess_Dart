@@ -41,6 +41,7 @@ Future<void> openReelForRecord(BuildContext context, GameRecord r, {GameAnalysis
         result: r.result, reason: r.reason, event: r.mode == 'ai' ? 'Human vs Computer' : 'DarkChess',
         evals: ok ? analysis.evals : null,
         classes: ok ? [for (final p in analysis.plies) p.cls.name] : null,
+        bests: ok ? [for (final p in analysis.plies) p.bestUci] : null,
         accWhite: ok ? analysis.accWhite : null,
         accBlack: ok ? analysis.accBlack : null,
       ),

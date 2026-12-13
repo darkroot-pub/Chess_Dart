@@ -464,7 +464,13 @@ class _Synth {
     final total = n / sr;
     switch (m) {
       case ReelMusic.phonk:
-        _phonk(total, drop);
+        _phonk(total, drop, 0);
+      case ReelMusic.phonkAggro:
+        _phonk(total, drop, 1);
+      case ReelMusic.phonkMemphis:
+        _phonk(total, drop, 2);
+      case ReelMusic.phonkBrazil:
+        _phonk(total, drop, 3);
       case ReelMusic.darkTrap:
         _trap(total, drop);
       case ReelMusic.lofi:
@@ -484,35 +490,80 @@ class _Synth {
     }
   }
 
-  void _phonk(double total, double drop) {
-    const bpm = 140.0;
+  void siren(double at, double len, double g) {
+    var ph = 0.0;
+    _put(at, len, (t) {
+      final f = 640 + 260 * math.sin(2 * math.pi * 1.2 * t) + 120 * math.sin(2 * math.pi * 6 * t);
+      ph += f / sr;
+      final env = math.min(1.0, t / 0.05) * math.min(1.0, (len - t) / 0.15);
+      return ((ph % 1.0) * 2 - 1) * 0.3 * env;
+    }, g);
+  }
+
+  /// Phonk in four flavours: 0 drift, 1 aggressive, 2 memphis (slow and dusty), 3 brazilian (funk drums).
+  void _phonk(double total, double drop, int v) {
+    final bpm = const [140.0, 150.0, 128.0, 132.0][v];
     final step = 60 / bpm / 4, bar = step * 16;
     const roots = [33, 29, 31, 28];
     const melA = [(0, 81), (3, 81), (6, 79), (8, 76), (10, 79), (12, 81), (14, 79)];
     const melB = [(0, 76), (3, 76), (6, 74), (8, 72), (10, 74), (12, 76), (14, 72)];
-    riser(math.max(0.0, drop - 1.6), 1.6, 0.5);
+    const melFast = [(0, 84), (2, 84), (3, 81), (5, 79), (6, 81), (8, 84), (10, 84), (11, 88), (13, 86), (14, 84)];
+    const melSlow = [(0, 76), (6, 79), (10, 76), (13, 74)];
+    const melFunk = [(0, 81), (3, 84), (6, 81), (7, 79), (10, 76), (12, 79), (14, 81)];
+    final kicks = const [
+      [0, 6, 10],
+      [0, 4, 6, 8, 12, 14],
+      [0, 10],
+      [0, 3, 6, 10, 12]
+    ][v];
+    final claps = const [
+      [4, 12],
+      [4, 12],
+      [8],
+      [4, 7, 12]
+    ][v];
+    final bassHits = const [
+      [0, 3, 6, 10, 14],
+      [0, 2, 6, 8, 10, 14],
+      [0, 6, 10],
+      [0, 3, 6, 10, 12]
+    ][v];
+    final drive = const [1.8, 3.4, 1.5, 2.4][v];
+    riser(math.max(0.0, drop - 1.6), 1.6, v == 1 ? 0.7 : 0.5);
     for (var i = 0; i * bar < total; i++) {
       final t0 = i * bar;
       final full = t0 + 1e-6 >= drop;
       final root = roots[i % 4];
-      if (i % 2 == 0) pad(t0, bar * 2, [57, 60, 64, 67], 0.16, cutoff: 0.03, attack: 0.6);
+      if (i % 2 == 0) pad(t0, bar * 2, [57, 60, 64, 67], v == 2 ? 0.2 : 0.16, cutoff: 0.03, attack: 0.6);
+      if (v == 2 && i % 2 == 0) rhodes(t0, [57, 60, 64, 67], bar * 1.9, 0.22);
+      if (v == 1 && full && i % 2 == 1) siren(t0 + bar * 0.5, bar * 1.3, 0.5);
       for (var s = 0; s < 16; s++) {
-        final at = t0 + s * step;
-        final hv = (s % 2 == 0 ? 0.5 : 0.22) * (full ? 1.0 : 0.6);
+        final swing = v == 2 && s % 2 == 1 ? step * 0.3 : 0.0;
+        final at = t0 + s * step + swing;
+        final hv = (s % 2 == 0 ? 0.5 : 0.22) * (full ? 1.0 : 0.6) * (v == 2 ? 0.7 : 1.0);
         hat(at, hv, open: s == 14 && full);
-        if (full && i % 4 == 3 && s >= 12) hat(at + step / 2, 0.3);
+        if (full && (i % 4 == 3 || v == 1) && s >= 12) hat(at + step / 2, 0.3);
+        if (v == 3 && full && s % 4 == 1) hat(at, 0.45, open: true);
         if (!full) continue;
-        if (const [0, 6, 10].contains(s)) kick(at, 1.0);
-        if (s == 4 || s == 12) {
+        if (kicks.contains(s)) kick(at, 1.0);
+        if (claps.contains(s)) {
           clap(at, 0.8);
-          snare(at, 0.35);
+          snare(at, v == 1 ? 0.6 : 0.35);
         }
-        if (const [0, 3, 6, 10, 14].contains(s)) bass808(at, s == 14 ? root + 12 : root, s == 0 ? step * 6 : step * 3, 0.95);
+        if (bassHits.contains(s)) bass808(at, s == 14 || (v == 1 && s == 10) ? root + 12 : root, s == 0 ? step * (v == 2 ? 8 : 6) : step * 3, 0.95, drive: drive, glide: v == 2 ? 0.7 : 1.4);
       }
       if (full) {
-        for (final (st, midi) in (i % 2 == 0 ? melA : melB)) {
-          cowbell(t0 + st * step, midi, 0.8);
+        final mel = switch (v) { 1 => melFast, 2 => melSlow, 3 => melFunk, _ => (i % 2 == 0 ? melA : melB) };
+        for (final (st, midi) in mel) {
+          cowbell(t0 + st * step, midi + (v == 1 && i % 2 == 1 ? -5 : 0), v == 2 ? 0.6 : 0.8);
         }
+      }
+    }
+    if (v == 2) {
+      final nz = _hp(0.5);
+      for (var i = 0; i < n; i++) {
+        final pop = (_noise() > 0.9995) ? _noise() * 0.5 : 0.0;
+        b[i] += pop + nz() * 0.005;
       }
     }
   }

@@ -11,6 +11,7 @@ class ReelSource {
   /// class of every ply ('brilliant', 'great', 'best', 'mistake', 'miss', 'blunder', ...) and both accuracies.
   final List<int>? evals;
   final List<String>? classes;
+  final List<String?>? bests; // engine's best move (uci) before every ply, for the green arrows
   final double? accWhite, accBlack;
 
   const ReelSource({
@@ -25,6 +26,7 @@ class ReelSource {
     this.startFen,
     this.evals,
     this.classes,
+    this.bests,
     this.accWhite,
     this.accBlack,
   });
@@ -32,11 +34,14 @@ class ReelSource {
   bool get hasAnalysis => evals != null && classes != null && evals!.length == ucis.length + 1 && classes!.length == ucis.length;
 }
 
-enum ReelMusic { phonk, drill, darkTrap, lofi, cinematic, synthwave, chiptune, edm, none }
+enum ReelMusic { phonk, phonkAggro, phonkMemphis, phonkBrazil, drill, darkTrap, lofi, cinematic, synthwave, chiptune, edm, none }
 
 extension ReelMusicX on ReelMusic {
   String get label => switch (this) {
-        ReelMusic.phonk => 'Phonk',
+        ReelMusic.phonk => 'Phonk · Drift',
+        ReelMusic.phonkAggro => 'Phonk · Aggressive',
+        ReelMusic.phonkMemphis => 'Phonk · Memphis',
+        ReelMusic.phonkBrazil => 'Phonk · Brazilian',
         ReelMusic.drill => 'Drill',
         ReelMusic.darkTrap => 'Dark trap',
         ReelMusic.lofi => 'Lo-fi',
@@ -50,6 +55,9 @@ extension ReelMusicX on ReelMusic {
   /// Every move of the video lands on this tempo.
   double get bpm => switch (this) {
         ReelMusic.phonk => 140,
+        ReelMusic.phonkAggro => 150,
+        ReelMusic.phonkMemphis => 128,
+        ReelMusic.phonkBrazil => 132,
         ReelMusic.drill => 142,
         ReelMusic.darkTrap => 140,
         ReelMusic.lofi => 84,
@@ -94,7 +102,7 @@ extension ReelPaceX on ReelPace {
   String get label => switch (this) { ReelPace.fast => 'Fast', ReelPace.normal => 'Normal', ReelPace.dramatic => 'Dramatic' };
 }
 
-enum ReelStyle { phonk, neon, gold, clean, broadcast, creator, night, cyber, arcade, anime }
+enum ReelStyle { review, phonk, neon, gold, clean, broadcast, creator, night, cyber, arcade, anime }
 
 /// A look: colours, board, pieces and the kind of motion graphics behind the board.
 class ReelTemplate {
@@ -103,7 +111,14 @@ class ReelTemplate {
   final Color bg1, bg2, accent, accent2, boardLight, boardDark, text;
   final String pieceSet;
   final ReelMusic music;
+  final String titleFont, uiFont;
+
+  /// Length of the intro in seconds: 6 for the cinematic ones (photo scenes), 3 for the graphic ones.
+  final double introSeconds;
   const ReelTemplate({
+    this.titleFont = 'Poppins',
+    this.uiFont = 'Poppins',
+    this.introSeconds = 3.0,
     required this.id,
     required this.name,
     required this.tagline,
@@ -122,22 +137,63 @@ class ReelTemplate {
 
 const List<ReelTemplate> kReelTemplates = [
   ReelTemplate(
+    id: 'review',
+    name: 'DarkChess Review',
+    tagline: 'Clean game-review look, cinematic intro',
+    style: ReelStyle.review,
+    bg1: Color(0xFFF5F5EE),
+    bg2: Color(0xFFF5F5EE),
+    accent: Color(0xFF26C281),
+    accent2: Color(0xFFF5A623),
+    boardLight: Color(0xFFEDD9B1),
+    boardDark: Color(0xFFB58863),
+    text: Color(0xFF1C1C1A),
+    pieceSet: 'cburnett',
+    music: ReelMusic.phonkMemphis,
+    titleFont: 'Poppins',
+    uiFont: 'Poppins',
+    introSeconds: 6.0,
+  ),
+  ReelTemplate(
     id: 'phonk',
-    name: 'Phonk Drift',
-    tagline: 'Red & black, glitch, cowbell',
+    name: 'Phonk Night',
+    tagline: 'Gritty red & black, film grain, Anton type',
     style: ReelStyle.phonk,
     bg1: Color(0xFF050505),
-    bg2: Color(0xFF3A0508),
-    accent: Color(0xFFFF2A3D),
+    bg2: Color(0xFF260607),
+    accent: Color(0xFFE5202F),
     accent2: Color(0xFFFFB02E),
-    boardLight: Color(0xFFB9AFA7),
+    boardLight: Color(0xFFC9BDB4),
     boardDark: Color(0xFF3B2A2C),
     text: Color(0xFFFFFFFF),
     pieceSet: 'cburnett',
     music: ReelMusic.phonk,
+    titleFont: 'Anton',
+    uiFont: 'InterReel',
+    introSeconds: 6.0,
+  ),
+  ReelTemplate(
+    id: 'gold',
+    name: 'Royal Marble',
+    tagline: 'Black marble, gold veins, serif type',
+    style: ReelStyle.gold,
+    bg1: Color(0xFF070707),
+    bg2: Color(0xFF2A1E06),
+    accent: Color(0xFFD9A93C),
+    accent2: Color(0xFFFFE9A8),
+    boardLight: Color(0xFFE3CFA0),
+    boardDark: Color(0xFF6B4E1E),
+    text: Color(0xFFFFF4D6),
+    pieceSet: 'merida',
+    music: ReelMusic.cinematic,
+    titleFont: 'CrimsonText',
+    uiFont: 'InterReel',
+    introSeconds: 6.0,
   ),
   ReelTemplate(
     id: 'neon',
+    titleFont: 'ArchivoBlack',
+    uiFont: 'InterReel',
     name: 'Neon Night',
     tagline: 'Retro grid, cyan & magenta',
     style: ReelStyle.neon,
@@ -152,22 +208,9 @@ const List<ReelTemplate> kReelTemplates = [
     music: ReelMusic.synthwave,
   ),
   ReelTemplate(
-    id: 'gold',
-    name: 'Royal Gold',
-    tagline: 'Black, gold, cinematic',
-    style: ReelStyle.gold,
-    bg1: Color(0xFF070707),
-    bg2: Color(0xFF2A1E06),
-    accent: Color(0xFFF2B93B),
-    accent2: Color(0xFFFFE9A8),
-    boardLight: Color(0xFFE3CFA0),
-    boardDark: Color(0xFF6B4E1E),
-    text: Color(0xFFFFF4D6),
-    pieceSet: 'merida',
-    music: ReelMusic.cinematic,
-  ),
-  ReelTemplate(
     id: 'clean',
+    titleFont: 'Poppins',
+    uiFont: 'Poppins',
     name: 'Clean Light',
     tagline: 'Bright, minimal, lo-fi',
     style: ReelStyle.clean,
@@ -183,6 +226,8 @@ const List<ReelTemplate> kReelTemplates = [
   ),
   ReelTemplate(
     id: 'broadcast',
+    titleFont: 'ArchivoBlack',
+    uiFont: 'InterReel',
     name: 'Pro Broadcast',
     tagline: 'TV-style, blue & amber, eval bar',
     style: ReelStyle.broadcast,
@@ -198,6 +243,8 @@ const List<ReelTemplate> kReelTemplates = [
   ),
   ReelTemplate(
     id: 'creator',
+    titleFont: 'ArchivoBlack',
+    uiFont: 'Poppins',
     name: 'Creator Green',
     tagline: 'Chess.com look, bold yellow captions',
     style: ReelStyle.creator,
@@ -213,6 +260,8 @@ const List<ReelTemplate> kReelTemplates = [
   ),
   ReelTemplate(
     id: 'night',
+    titleFont: 'InterReel',
+    uiFont: 'InterReel',
     name: 'Night Analysis',
     tagline: 'Lichess-style dark, calm blue',
     style: ReelStyle.night,
@@ -228,6 +277,8 @@ const List<ReelTemplate> kReelTemplates = [
   ),
   ReelTemplate(
     id: 'cyber',
+    titleFont: 'Anton',
+    uiFont: 'AnonymousPro',
     name: 'Cyber Glitch',
     tagline: 'Heavy glitch, cyan & yellow',
     style: ReelStyle.cyber,
@@ -243,6 +294,8 @@ const List<ReelTemplate> kReelTemplates = [
   ),
   ReelTemplate(
     id: 'arcade',
+    titleFont: 'AnonymousPro',
+    uiFont: 'AnonymousPro',
     name: 'Arcade Pixel',
     tagline: '8-bit, pixel pieces, chiptune',
     style: ReelStyle.arcade,
@@ -258,6 +311,8 @@ const List<ReelTemplate> kReelTemplates = [
   ),
   ReelTemplate(
     id: 'anime',
+    titleFont: 'ArchivoBlack',
+    uiFont: 'Poppins',
     name: 'Anime Hype',
     tagline: 'Speed lines, pink & orange',
     style: ReelStyle.anime,
@@ -278,6 +333,16 @@ const List<Color> kReelAccents = [
 ];
 const List<String> kReelAccentNames = ['Red', 'Orange', 'Gold', 'Green', 'Cyan', 'Blue', 'Purple', 'Pink'];
 
+const List<String> kReelFonts = ['Poppins', 'Anton', 'ArchivoBlack', 'InterReel', 'CrimsonText', 'AnonymousPro'];
+const Map<String, String> kReelFontNames = {
+  'Poppins': 'Poppins',
+  'Anton': 'Anton (condensed)',
+  'ArchivoBlack': 'Archivo Black',
+  'InterReel': 'Inter',
+  'CrimsonText': 'Crimson (serif)',
+  'AnonymousPro': 'Mono',
+};
+
 const List<String> kReelPieceSets = [
   'cburnett', 'merida', 'alpha', 'staunty', 'celtic', 'fantasy', 'pixel', 'anarcandy', 'caliente', 'california', 'cardinal', 'chess7', 'chessnut',
   'companion', 'cooke', 'dubrovny', 'firi', 'fresca', 'gioco', 'governor', 'horsey', 'icpieces', 'spatial',
@@ -292,6 +357,7 @@ class ReelOptions {
   PieceLook look;
   Color? accent; // overrides the template's main colour
   String pieceSet;
+  String? titleFont; // overrides the template's headline font
   String title; // intro headline
   String hook; // intro sub-headline ("" = made automatically)
   String handle; // outro call to action
@@ -305,6 +371,7 @@ class ReelOptions {
     this.look = PieceLook.original,
     this.accent,
     required this.pieceSet,
+    this.titleFont,
     this.title = 'GAME OF THE DAY',
     this.hook = '',
     this.handle = '@DarkRoot',
@@ -322,6 +389,7 @@ class ReelOptions {
         music: t.music,
         pieceSet: t.pieceSet,
         sfx: switch (t.style) {
+          ReelStyle.review => ReelSfxPack.wood,
           ReelStyle.arcade => ReelSfxPack.arcade,
           ReelStyle.phonk || ReelStyle.cyber => ReelSfxPack.bass,
           ReelStyle.gold || ReelStyle.broadcast => ReelSfxPack.epic,
