@@ -5,8 +5,10 @@ import '../../core/theme/app_theme.dart';
 import '../../providers/app_state.dart';
 import '../../services/chess_service/chess_game.dart';
 import '../../services/engine_pack/engine_pack_service.dart';
+import '../../services/multiplayer_service/firebase_service.dart';
 import '../../widgets/chessboard/chess_board.dart';
 import '../download/engine_download_screen.dart';
+import '../onboarding/onboarding_screen.dart';
 
 class SettingsScreen extends StatelessWidget {
   const SettingsScreen({super.key});
@@ -44,6 +46,10 @@ class SettingsPanel extends StatelessWidget {
       sw('Coaching in puzzles', s.guardianPuzzles, (v) => s.guardianPuzzles = v, Icons.psychology_alt_outlined),
       sw('Guardian auto-rotates', s.guardianSpin, (v) => s.guardianSpin = v, Icons.threed_rotation),
       sw('Taunts (playful trash talk in games vs AI)', s.guardianTaunts, (v) => s.guardianTaunts = v, Icons.local_fire_department),
+      if (FirebaseService.instance.isAdmin) ...[
+        const Padding(padding: EdgeInsets.only(top: 10, bottom: 2), child: Text('Admin (developer)', style: TextStyle(fontWeight: FontWeight.w800, color: C.primary))),
+        sw('Show hint & analyse in live online games', s.showAdminHints, (v) => s.showAdminHints = v, Icons.lightbulb_outline),
+      ],
       const SizedBox(height: 8),
       const Text('Board theme', style: TextStyle(fontWeight: FontWeight.w700)),
       const SizedBox(height: 8),
@@ -98,6 +104,13 @@ class SettingsPanel extends StatelessWidget {
       const Padding(padding: EdgeInsets.only(top: 10, bottom: 2), child: Text('Offline engine', style: TextStyle(fontWeight: FontWeight.w800, color: C.primary))),
       const _EnginePackTile(),
       const SizedBox(height: 8),
+      ListTile(
+        contentPadding: EdgeInsets.zero,
+        leading: const Icon(Icons.school_outlined, color: C.primary),
+        title: const Text('Replay app tour', style: TextStyle(fontWeight: FontWeight.w600)),
+        subtitle: const Text('See the quick intro again', style: TextStyle(fontSize: 12, color: C.text2)),
+        onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => OnboardingScreen(firstRun: false, onContinue: () => Navigator.of(context).pop()))),
+      ),
       ListTile(
         contentPadding: EdgeInsets.zero,
         leading: const Icon(Icons.info_outline, color: C.primary),

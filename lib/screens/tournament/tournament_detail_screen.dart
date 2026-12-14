@@ -177,6 +177,8 @@ class _TournamentDetailScreenState extends State<TournamentDetailScreen> {
       _pairingMenu(p);
     } else if (p.gameId != null) {
       _openGame(p.gameId!);
+    } else if (!p.isBye) {
+      snack(context, 'This is a desk game. Host will enter the result.');
     }
   }
 
@@ -198,7 +200,7 @@ class _TournamentDetailScreenState extends State<TournamentDetailScreen> {
               title: Text(mine && p.result == null ? 'Open my game' : 'Watch the game'),
               onTap: () { Navigator.pop(context); _openGame(p.gameId!); },
             ),
-          if (fb.isAdmin && p.gameId != null && !p.isBye)
+          if (p.gameId != null && !p.isBye)
             ListTile(
               leading: const Icon(Icons.movie_creation_outlined, color: C.primary),
               title: const Text('Make a video (Reel / Short)'),
@@ -213,7 +215,9 @@ class _TournamentDetailScreenState extends State<TournamentDetailScreen> {
             ),
           if (manage) ...[
             const Divider(),
-            const Padding(padding: EdgeInsets.only(bottom: 4), child: Text('Decide (host / admin)', style: TextStyle(fontWeight: FontWeight.w800))),
+            const Padding(padding: EdgeInsets.only(bottom: 4), child: Text('Enter / fix result (host / admin)', style: TextStyle(fontWeight: FontWeight.w800))),
+            if (p.gameId == null)
+              const Padding(padding: EdgeInsets.only(bottom: 8), child: Text('Desk game (shared device/no account): play on a board and enter the result here.', style: TextStyle(color: C.text2, fontSize: 12.5))),
             if (blocker != null)
               Padding(padding: const EdgeInsets.only(bottom: 8), child: Text(blocker, style: const TextStyle(color: C.warning, fontWeight: FontWeight.w700, fontSize: 12.5)))
             else ...[
@@ -450,21 +454,58 @@ class _TournamentDetailScreenState extends State<TournamentDetailScreen> {
     ]);
   }
 
+  Future<void> _addGuestPlayer(Tournament tt) async {
+    final nameCtl = TextEditingController();
+    final ratingCtl = TextEditingController(text: '1200');
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (d) => AlertDialog(
+        backgroundColor: C.surface,
+        title: const Text('Add player (no device needed)'),
+        content: Column(mainAxisSize: MainAxisSize.min, children: [
+          const Text('For school/shared-device play: add a name now, then enter their result from this screen after the board game.', style: TextStyle(color: C.text2, fontSize: 12.5)),
+          const SizedBox(height: 10),
+          TextField(controller: nameCtl, textCapitalization: TextCapitalization.words, decoration: const InputDecoration(labelText: 'Player name', hintText: 'e.g. Ramesh')),
+          const SizedBox(height: 10),
+          TextField(controller: ratingCtl, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Rating (optional)', hintText: '1200')),
+        ]),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(d, false), child: const Text('Cancel')),
+          FilledButton(onPressed: () => Navigator.pop(d, true), child: const Text('Add player')),
+        ],
+      ),
+    );
+    if (ok != true) return;
+    final rating = int.tryParse(ratingCtl.text.trim()) ?? 1200;
+    await _run(() => svc.addGuestPlayer(tt, name: nameCtl.text, rating: rating), ok: 'Player added');
+  }
+
   Widget _players(Tournament tt) {
-    if (players.isEmpty) return const Padding(padding: EdgeInsets.all(16), child: Text('Nobody has joined yet. Share the code!', style: TextStyle(color: C.text2)));
-    return Column(children: [
-      for (final p in players)
-        AppCard(
-          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-          child: Row(children: [
-            Avatar(p.name, size: 34, url: p.avatarUrl),
-            const SizedBox(width: 10),
-            Expanded(child: Text('${p.name}${p.id == tt.hostId ? ' · host' : ''}', style: const TextStyle(fontWeight: FontWeight.w700))),
-            Text('${p.rating}', style: const TextStyle(fontWeight: FontWeight.w800)),
-            if (canManage && tt.inRegistration && p.id != uid)
-              IconButton(visualDensity: VisualDensity.compact, icon: const Icon(Icons.person_remove_outlined, color: C.error), tooltip: 'Remove', onPressed: busy ? null : () => _run(() => svc.kick(tt, p.id))),
-          ]),
+    final canAdd = tt.inRegistration && (canManage || joinedMe);
+    return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      if (canAdd)
+        Padding(
+          padding: const EdgeInsets.only(bottom: 8),
+          child: OutlinedButton.icon(onPressed: busy ? null : () => _addGuestPlayer(tt), icon: const Icon(Icons.person_add_alt_1), label: const Text('Add player by name (shared device)')),
         ),
+      if (players.isEmpty)
+        const Padding(padding: EdgeInsets.all(16), child: Text('No players yet. Add names or share the code.', style: TextStyle(color: C.text2)))
+      else
+        for (final p in players)
+          AppCard(
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+            child: Row(children: [
+              Avatar(p.name, size: 34, url: p.avatarUrl),
+              const SizedBox(width: 10),
+              Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Text('${p.name}${p.id == tt.hostId ? ' · host' : ''}${p.id.startsWith('g_') ? ' · desk' : ''}', style: const TextStyle(fontWeight: FontWeight.w700)),
+                if (p.id.startsWith('g_')) const Text('No device needed (host enters result)', style: TextStyle(color: C.text2, fontSize: 11.5)),
+              ])),
+              Text('${p.rating}', style: const TextStyle(fontWeight: FontWeight.w800)),
+              if (canManage && tt.inRegistration && p.id != uid)
+                IconButton(visualDensity: VisualDensity.compact, icon: const Icon(Icons.person_remove_outlined, color: C.error), tooltip: 'Remove', onPressed: busy ? null : () => _run(() => svc.kick(tt, p.id))),
+            ]),
+          ),
     ]);
   }
 
@@ -493,7 +534,16 @@ class _TournamentDetailScreenState extends State<TournamentDetailScreen> {
           _myAction(tt),
           if (canManage) _hostPanel(tt),
           const SizedBox(height: 4),
-          if (tt.finished) PodiumCard(t: tt, standings: computeStandings(players.map((p) => p.ref).toList(), _recs).take(3).toList(), avatars: {for (final p in players) p.id: p.avatarUrl}),
+          if (tt.inRegistration)
+      Padding(
+        padding: const EdgeInsets.only(bottom: 8),
+        child: Container(
+          padding: const EdgeInsets.all(12),
+          decoration: BoxDecoration(color: C.primary.withAlpha(14), borderRadius: BorderRadius.circular(14), border: Border.all(color: C.primary.withAlpha(40))),
+          child: const Text('School/shared-device mode: add players by name in Players tab (no device/account needed). For desk games, host enters result after the match.', style: TextStyle(color: C.text2, fontSize: 12.5)),
+        ),
+      ),
+    if (tt.finished) PodiumCard(t: tt, standings: computeStandings(players.map((p) => p.ref).toList(), _recs).take(3).toList(), avatars: {for (final p in players) p.id: p.avatarUrl}),
           SingleChildScrollView(
             scrollDirection: Axis.horizontal,
             child: Row(children: [

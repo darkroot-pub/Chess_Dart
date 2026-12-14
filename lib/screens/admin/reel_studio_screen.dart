@@ -4,6 +4,9 @@ import 'dart:typed_data';
 import 'dart:ui' as ui;
 import 'package:audioplayers/audioplayers.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:path_provider/path_provider.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import '../../core/theme/app_theme.dart';
 import '../../services/chess_service/chess_game.dart';
 import '../../services/reel/music_synth.dart';
@@ -25,6 +28,9 @@ class ReelStudioScreen extends StatefulWidget {
 }
 
 class _ReelStudioScreenState extends State<ReelStudioScreen> with SingleTickerProviderStateMixin {
+  static const _bundledMusicAsset = 'assets/reel/intro_music.mp3';
+  static const _bundledIntroVideoAsset = 'assets/reel/intro_video.mp4';
+
   late ReelSource src;
   late final ReelOptions o;
   late ReelTimeline tl;
@@ -36,6 +42,15 @@ class _ReelStudioScreenState extends State<ReelStudioScreen> with SingleTickerPr
   final Map<String, ui.Image> thumbs = {};
 
   bool atlasReady = false, musicBusy = false, playing = false, exporting = false, analysing = false, cancelAnalysis = false;
+  bool usingBundledMusic = false, usingBundledIntro = false;
+  static const _kPrefMusicMode = 'music_mode'; // bundled | custom | template
+  static const _kPrefMusicPath = 'music_path';
+  static const _kPrefMusicName = 'music_name';
+  static const _kPrefMusicStart = 'music_start';
+  static const _kPrefMusicBpm = 'music_bpm';
+  static const _kPrefIntroMode = 'intro_mode'; // bundled | custom_video | custom_images | builtin
+  static const _kPrefIntroPath = 'intro_path';
+  static const _kPrefIntroPaths = 'intro_paths'; // json list for images
   String? wavPath, _wavKey, error, status;
   double progress = 0, analysisProgress = 0;
   int quality = 0; // 0 = 720p (fast), 1 = 1080p
@@ -80,9 +95,169 @@ class _ReelStudioScreenState extends State<ReelStudioScreen> with SingleTickerPr
     o.captions = o.template.style != ReelStyle.review;
   }
 
+  Future<SharedPreferences> get _prefs async => SharedPreferences.getInstance();
+
+  Future<void> _saveReelPrefs() async {
+    final p = await _prefs;
+    final musicMode = usingBundledMusic ? 'bundled' : (o.customMusicPath != null ? 'custom' : 'template');
+    await p.setString(_kPrefMusicMode, musicMode);
+    if (o.customMusicPath != null && !usingBundledMusic) {
+      await p.setString(_kPrefMusicPath, o.customMusicPath!);
+      await p.setString(_kPrefMusicName, o.customMusicName ?? '');
+      await p.setDouble(_kPrefMusicStart, o.customMusicStart);
+      await p.setDouble(_kPrefMusicBpm, o.customBpm);
+    } else {
+      await p.remove(_kPrefMusicPath);
+      await p.remove(_kPrefMusicName);
+      await p.remove(_kPrefMusicStart);
+      await p.remove(_kPrefMusicBpm);
+    }
+    final introMode = usingBundledIntro ? 'bundled' : (assets.customScenes ? (_lastIntroMode ?? 'builtin') : 'builtin');
+    await p.setString(_kPrefIntroMode, introMode);
+    if (introMode == 'custom_video' && _lastIntroVideoPath != null) {
+      await p.setString(_kPrefIntroPath, _lastIntroVideoPath!);
+      await p.remove(_kPrefIntroPaths);
+    } else if (introMode == 'custom_images' && _lastIntroImagePaths != null) {
+      await p.setString(_kPrefIntroPaths, _lastIntroImagePaths!.join('\n'));
+      await p.remove(_kPrefIntroPath);
+    } else {
+      await p.remove(_kPrefIntroPath);
+      await p.remove(_kPrefIntroPaths);
+    }
+  }
+
+  String? _lastIntroMode; // custom_video | custom_images | null
+  String? _lastIntroVideoPath;
+  List<String>? _lastIntroImagePaths;
+
+  Future<void> _restoreReelPrefs() async {
+    final p = await _prefs;
+    final musicMode = p.getString(_kPrefMusicMode);
+    if (musicMode == 'custom') {
+      final path = p.getString(_kPrefMusicPath);
+      if (path != null && await File(path).exists()) {
+        try {
+          final len = await ReelDevice.audioSeconds(path);
+          final probe = await ReelDevice.decodeAudio(path, 0, math.min(45.0, len > 10 ? len : 30.0));
+          final bpm = await estimateTempo(probe);
+          o.customMusicPath = path;
+          o.customMusicName = p.getString(_kPrefMusicName);
+          o.customMusicLength = len;
+          o.customMusicStart = (p.getDouble(_kPrefMusicStart) ?? 0).clamp(0.0, len);
+          o.customBpm = p.getDouble(_kPrefMusicBpm) ?? bpm;
+          usingBundledMusic = false;
+        } catch (_) {}
+      }
+    } else if (musicMode == 'template') {
+      o.customMusicPath = null;
+      o.customMusicName = null;
+      usingBundledMusic = false;
+    } // bundled/default handled by caller
+
+    final introMode = p.getString(_kPrefIntroMode);
+    if (introMode == 'custom_video') {
+      final path = p.getString(_kPrefIntroPath);
+      if (path != null && await File(path).exists()) {
+        try {
+          final frames = await ReelDevice.videoFrames(path, count: 3);
+          if (frames.isNotEmpty) {
+            await assets.setCustomScenes(frames);
+            o.cinematic = true;
+            usingBundledIntro = false;
+            _lastIntroMode = 'custom_video';
+            _lastIntroVideoPath = path;
+          }
+        } catch (_) {}
+      }
+    } else if (introMode == 'custom_images') {
+      final raw = p.getString(_kPrefIntroPaths);
+      final paths = raw == null ? <String>[] : raw.split('\n').where((e) => e.trim().isNotEmpty).toList();
+      final existing = [for (final path in paths) if (await File(path).exists()) path];
+      if (existing.isNotEmpty) {
+        try {
+          final bytes = [for (final path in existing.take(3)) await File(path).readAsBytes()];
+          await assets.setCustomScenes(bytes);
+          o.cinematic = true;
+          usingBundledIntro = false;
+          _lastIntroMode = 'custom_images';
+          _lastIntroImagePaths = existing;
+        } catch (_) {}
+      }
+    } else if (introMode == 'builtin') {
+      assets.resetScenes();
+      usingBundledIntro = false;
+      _lastIntroMode = null;
+    }
+  }
+
+  Future<String> _assetToFile(String asset, String fileName) async {
+    final dir = await getTemporaryDirectory();
+    final f = File('${dir.path}/$fileName');
+    if (await f.exists() && await f.length() > 0) return f.path;
+    final data = await rootBundle.load(asset);
+    await f.writeAsBytes(data.buffer.asUint8List(data.offsetInBytes, data.lengthInBytes), flush: true);
+    return f.path;
+  }
+
+  Future<void> _applyBundledMusic({bool rebuild = true, bool save = false}) async {
+    try {
+      final path = await _assetToFile(_bundledMusicAsset, 'darkchess_intro_music.mp3');
+      final len = await ReelDevice.audioSeconds(path);
+      final probe = await ReelDevice.decodeAudio(path, 0, math.min(45.0, len > 10 ? len : 30.0));
+      final bpm = await estimateTempo(probe);
+      o.customMusicPath = path;
+      o.customMusicName = 'DarkChess Intro Music (bundled)';
+      o.customMusicLength = len;
+      o.customMusicStart = 0;
+      o.customBpm = bpm;
+      usingBundledMusic = true;
+      if (mounted) setState(() {});
+      if (save) await _saveReelPrefs();
+      if (rebuild) _rebuild();
+    } catch (e) {
+      // Bundled music is optional; keep template music as fallback.
+      if (mounted) setState(() => error = 'Could not load bundled music: $e');
+    }
+  }
+
+  Future<void> _applyBundledIntro({bool save = false}) async {
+    try {
+      final path = await _assetToFile(_bundledIntroVideoAsset, 'darkchess_intro_video.mp4');
+      final frames = await ReelDevice.videoFrames(path, count: 3);
+      if (frames.isEmpty) return;
+      await assets.setCustomScenes(frames);
+      o.cinematic = true;
+      usingBundledIntro = true;
+      _lastIntroMode = null;
+      _lastIntroVideoPath = null;
+      _lastIntroImagePaths = null;
+      if (mounted) setState(() {});
+      if (save) await _saveReelPrefs();
+      _rebuild();
+    } catch (e) {
+      // Optional bundled intro.
+      if (mounted) setState(() => error = 'Could not load bundled intro video: $e');
+    }
+  }
+
   Future<void> _loadVisuals() async {
     try {
       await Future.wait([atlas.load(o.pieceSet), assets.load()]);
+      // Restore user's last choice; fall back to bundled defaults.
+      final p = await _prefs;
+      final savedIntroMode = p.getString(_kPrefIntroMode);
+      final savedMusicMode = p.getString(_kPrefMusicMode);
+      await _restoreReelPrefs();
+      final hasCustomIntro = assets.customScenes;
+      final hasCustomMusic = o.customMusicPath != null;
+      if (!hasCustomIntro && savedIntroMode != 'builtin') {
+        await _applyBundledIntro();
+      }
+      if (!hasCustomMusic && savedMusicMode != 'template') {
+        await _applyBundledMusic(rebuild: true);
+      } else {
+        _rebuild();
+      }
       if (mounted) setState(() => atlasReady = true);
       _renderThumbs();
     } catch (e) {
@@ -228,6 +403,8 @@ class _ReelStudioScreenState extends State<ReelStudioScreen> with SingleTickerPr
       o.customMusicLength = len;
       o.customMusicStart = 0;
       o.customBpm = bpm;
+      usingBundledMusic = false;
+      await _saveReelPrefs();
       _rebuild();
     } catch (e) {
       if (mounted) setState(() { error = 'Could not use that file: $e'; musicBusy = false; });
@@ -237,7 +414,9 @@ class _ReelStudioScreenState extends State<ReelStudioScreen> with SingleTickerPr
   void _clearMusic() {
     o.customMusicPath = null;
     o.customMusicName = null;
+    usingBundledMusic = false;
     _wavKey = null;
+    _saveReelPrefs();
     _rebuild();
   }
 
@@ -253,6 +432,11 @@ class _ReelStudioScreenState extends State<ReelStudioScreen> with SingleTickerPr
       final bytes = [for (final f in files.take(3)) await File(f.path).readAsBytes()];
       await assets.setCustomScenes(bytes);
       o.cinematic = true;
+      usingBundledIntro = false;
+      _lastIntroMode = 'custom_images';
+      _lastIntroImagePaths = files.take(3).map((e) => e.path).toList();
+      _lastIntroVideoPath = null;
+      await _saveReelPrefs();
       _rebuild();
     } catch (e) {
       if (mounted) setState(() => error = 'Could not use those pictures: $e');
@@ -267,6 +451,11 @@ class _ReelStudioScreenState extends State<ReelStudioScreen> with SingleTickerPr
       if (frames.isEmpty) throw 'no frames could be read';
       await assets.setCustomScenes(frames);
       o.cinematic = true;
+      usingBundledIntro = false;
+      _lastIntroMode = 'custom_video';
+      _lastIntroVideoPath = files.first.path;
+      _lastIntroImagePaths = null;
+      await _saveReelPrefs();
       _rebuild();
     } catch (e) {
       if (mounted) setState(() => error = 'Could not use that video: $e');
@@ -493,13 +682,27 @@ class _ReelStudioScreenState extends State<ReelStudioScreen> with SingleTickerPr
 
         _section('Intro', Icons.movie_filter_outlined, [
           _switch('Cinematic intro (photo scenes, 6 s)', o.cinematicIntro, (v) { o.cinematic = v; _rebuild(); }, sub: 'Off = short graphic intro'),
+          if (usingBundledIntro)
+            Container(
+              margin: const EdgeInsets.only(bottom: 8),
+              padding: const EdgeInsets.all(10),
+              decoration: BoxDecoration(color: C.primary.withAlpha(16), borderRadius: BorderRadius.circular(12), border: Border.all(color: C.primary.withAlpha(60))),
+              child: Row(children: [
+                const Icon(Icons.movie, color: C.primary, size: 18),
+                const SizedBox(width: 8),
+                const Expanded(child: Text('Bundled intro video is active (used as intro scenes).', style: TextStyle(color: C.text2, fontSize: 12.5))),
+                TextButton(onPressed: exporting ? null : () { assets.resetScenes(); usingBundledIntro = false; _lastIntroMode = null; _lastIntroVideoPath = null; _lastIntroImagePaths = null; _saveReelPrefs(); setState(() {}); _rebuild(); }, child: const Text('Use built-in')),
+              ]),
+            )
+          else
+            Align(alignment: Alignment.centerLeft, child: TextButton.icon(onPressed: exporting ? null : () => _applyBundledIntro(save: true), icon: const Icon(Icons.movie_filter_outlined), label: const Text('Use bundled intro video'))),
           _label('Background from your phone'),
           Wrap(spacing: 8, runSpacing: 4, children: [
             OutlinedButton.icon(onPressed: exporting ? null : _pickIntroImages, icon: const Icon(Icons.photo_library_outlined), label: const Text('Photos (up to 3)')),
             OutlinedButton.icon(onPressed: exporting ? null : _pickIntroVideo, icon: const Icon(Icons.video_library_outlined), label: const Text('Video')),
-            if (assets.customScenes) TextButton(onPressed: exporting ? null : () { assets.resetScenes(); setState(() {}); }, child: const Text('Use built-in scenes')),
+            if (assets.customScenes) TextButton(onPressed: exporting ? null : () { assets.resetScenes(); usingBundledIntro = false; _lastIntroMode = null; _lastIntroVideoPath = null; _lastIntroImagePaths = null; _saveReelPrefs(); setState(() {}); _rebuild(); }, child: const Text('Use built-in scenes')),
           ]),
-          if (assets.customScenes) const Padding(padding: EdgeInsets.only(top: 4), child: Text('Your pictures are used as the three intro shots (a video contributes three frames).', style: TextStyle(color: C.text2, fontSize: 12))),
+          if (assets.customScenes) const Padding(padding: EdgeInsets.only(top: 4), child: Text('Your pictures (or the bundled intro video frames) are used as the three intro shots.', style: TextStyle(color: C.text2, fontSize: 12))),
           _label('Logo in the intro ring'),
           Wrap(spacing: 8, children: [
             OutlinedButton.icon(onPressed: exporting ? null : _pickLogo, icon: const Icon(Icons.account_circle_outlined), label: const Text('Choose a picture')),
@@ -512,11 +715,13 @@ class _ReelStudioScreenState extends State<ReelStudioScreen> with SingleTickerPr
           if (o.customMusicPath == null)
             OutlinedButton.icon(onPressed: exporting ? null : _pickMusic, icon: const Icon(Icons.library_music_outlined), label: const Text('Choose a song (mp3, m4a, wav ...)'))
           else ...[
+            if (usingBundledMusic)
+              Padding(padding: const EdgeInsets.only(bottom: 6), child: Text('Using bundled default music. You can replace it with your own song.', style: TextStyle(color: C.text2, fontSize: 12.5))),
             Row(children: [
               const Icon(Icons.audiotrack, color: C.primary, size: 20),
               const SizedBox(width: 8),
               Expanded(child: Text(o.customMusicName ?? 'My song', maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w700))),
-              TextButton(onPressed: exporting ? null : _clearMusic, child: const Text('Remove')),
+              TextButton(onPressed: exporting ? null : _clearMusic, child: Text(usingBundledMusic ? 'Use template music' : 'Remove')),
             ]),
             Row(children: [
               const Text('Tempo', style: TextStyle(color: C.text2, fontSize: 12.5)),
@@ -534,7 +739,7 @@ class _ReelStudioScreenState extends State<ReelStudioScreen> with SingleTickerPr
                 min: 0,
                 max: o.customMusicLength - tl.total,
                 onChanged: exporting ? null : (v) => setState(() => o.customMusicStart = v),
-                onChangeEnd: exporting ? null : (v) { o.customMusicStart = v; _rebuild(); },
+                onChangeEnd: exporting ? null : (v) { o.customMusicStart = v; _saveReelPrefs(); _rebuild(); },
               ),
             ],
             const Text('The moves follow the tempo of your song. If the beat feels off, use the tempo buttons (÷2 / ×2 fix half or double detection).', style: TextStyle(color: C.text2, fontSize: 12)),

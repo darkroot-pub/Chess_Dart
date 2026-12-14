@@ -25,7 +25,7 @@ String resultText(TPairing p) {
     case kWhiteWin: return '1 - 0';
     case kBlackWin: return '0 - 1';
     case kDrawResult: return '½ - ½';
-    default: return p.gameId != null ? 'Playing' : '-';
+    default: return p.gameId != null ? 'Playing' : 'Desk game';
   }
 }
 

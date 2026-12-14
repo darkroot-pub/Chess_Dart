@@ -838,51 +838,55 @@ class ReelPainter extends CustomPainter {
     if (out <= 0) return;
     final ColorFilter? grade = assets.customScenes ? null : _sceneGrade;
     c.drawRect(const Rect.fromLTWH(0, 0, W, H), Paint()..color = _a(Colors.black, out));
+    // Three clear phases to avoid text overlap: brand -> players -> emblem/hook.
     double vis(double a, double b) => math.min(_c01((t - a) / 0.6), 1 - _c01((t - (b - 0.6)) / 0.6)).toDouble();
-    final aA = vis(-0.6, 0.44 * T0), aB = vis(0.34 * T0, 0.72 * T0), aC = vis(0.62 * T0, T0 + 0.5);
-    _cover(c, assets['sceneA'], alpha: aA * out, zoom: 1.05 + 0.045 * t, pan: Offset(-18 * t, 0), filter: grade);
+    final aA = vis(-0.6, 0.40 * T0), aB = vis(0.34 * T0, 0.72 * T0), aC = vis(0.68 * T0, T0 + 0.5);
+    _cover(c, assets['sceneA'], alpha: aA * out, zoom: 1.05 + 0.04 * t, pan: Offset(-14 * t, 0), filter: grade);
     final tb = t - 0.34 * T0;
-    _cover(c, assets['sceneB'], alpha: aB * out, zoom: 1.16 - 0.03 * tb, pan: Offset(22 * tb, 0), filter: grade);
-    final tc = t - 0.62 * T0;
+    _cover(c, assets['sceneB'], alpha: aB * out, zoom: 1.14 - 0.02 * tb, pan: Offset(18 * tb, 0), filter: grade);
+    final tc = t - 0.68 * T0;
     _cover(c, assets['sceneC'], alpha: aC * out, zoom: 1.0 + 0.03 * tc, filter: grade);
     // light leaks flash on the cuts
-    for (final cut in [0.36 * T0, 0.66 * T0]) {
+    for (final cut in [0.36 * T0, 0.70 * T0]) {
       final e = t - cut;
-      if (e > 0 && e < 0.7) _cover(c, assets['leak'], alpha: 0.7 * math.exp(-e * 5) * out, filter: ColorFilter.mode(T.style == ReelStyle.review ? const Color(0xFFBFD8FF) : _acc, BlendMode.modulate), mode: BlendMode.screen);
+      if (e > 0 && e < 0.7) _cover(c, assets['leak'], alpha: 0.65 * math.exp(-e * 5) * out, filter: ColorFilter.mode(T.style == ReelStyle.review ? const Color(0xFFBFD8FF) : _acc, BlendMode.modulate), mode: BlendMode.screen);
     }
-    _vignette(c, 0.7 * out);
+    _vignette(c, 0.72 * out);
 
     const shadow = [Shadow(color: Color(0xCC000000), blurRadius: 32)];
-    // brand + title
-    final e1 = _outCubic((t - 0.45) / 0.8);
-    final brandA = e1 * (1 - _c01((t - 0.42 * T0) / 0.35)) * out;
-    _text(c, 'DARKCHESS', Offset(W / 2, 900 - (1 - e1) * 40), size: 104, ls: 24, ax: 0, ay: 0, alpha: brandA, color: Colors.white, shadows: shadow, font: _titleFont, maxW: 1040);
-    _text(c, o.title.toUpperCase(), Offset(W / 2, 1010), size: 32, ls: 16, ax: 0, ay: 0, alpha: brandA * 0.9, color: T.style == ReelStyle.review ? const Color(0xFFCFE3F5) : _acc, font: T.uiFont, w: FontWeight.w700);
-    c.drawRect(Rect.fromCenter(center: const Offset(W / 2, 1070), width: 260 * e1, height: 3), Paint()..color = _a(Colors.white, brandA * 0.7));
 
-    // the two players
-    final inB = _outCubic((t - 0.40 * T0) / 0.55);
-    final nb = inB * (1 - _c01((t - 0.70 * T0) / 0.35)) * out;
-    if (nb > 0) {
-      _text(c, src.white.toUpperCase(), Offset(90 - (1 - inB) * 220, 720), size: 104, ls: 1, ax: -1, ay: 0, alpha: nb, color: Colors.white, shadows: shadow, maxW: 920, font: _titleFont);
-      if (src.whiteRating != null) _text(c, 'RATING ${src.whiteRating}', Offset(94 - (1 - inB) * 220, 800), size: 30, ls: 6, ax: -1, ay: 0, alpha: nb * 0.8, color: const Color(0xFFCFE3F5), font: T.uiFont, w: FontWeight.w700);
-      c.drawRect(Rect.fromLTWH(94, 905, 880 * inB, 3), Paint()..color = _a(_acc, nb));
-      _text(c, 'VS', Offset(94, 965), size: 44, ls: 14, ax: -1, ay: 0, alpha: nb, color: _acc, shadows: shadow, font: _titleFont);
-      _text(c, src.black.toUpperCase(), Offset(990 + (1 - inB) * 220, 1140), size: 104, ls: 1, ax: 1, ay: 0, alpha: nb, color: Colors.white, shadows: shadow, maxW: 920, font: _titleFont);
-      if (src.blackRating != null) _text(c, 'RATING ${src.blackRating}', Offset(986 + (1 - inB) * 220, 1220), size: 30, ls: 6, ax: 1, ay: 0, alpha: nb * 0.8, color: const Color(0xFFCFE3F5), font: T.uiFont, w: FontWeight.w700);
+    // Phase A: brand + title (fades out before players appear).
+    final e1 = _outCubic((t - 0.35) / 0.8);
+    final brandA = e1 * (1 - _c01((t - 0.30 * T0) / 0.35)) * out;
+    if (brandA > 0.01) {
+      _text(c, 'DARKCHESS', Offset(W / 2, 860 - (1 - e1) * 40), size: 104, ls: 22, ax: 0, ay: 0, alpha: brandA, color: Colors.white, shadows: shadow, font: _titleFont, maxW: 1040);
+      _text(c, o.title.toUpperCase(), Offset(W / 2, 980), size: 34, ls: 12, ax: 0, ay: 0, alpha: brandA * 0.92, color: T.style == ReelStyle.review ? const Color(0xFFCFE3F5) : _acc, font: T.uiFont, w: FontWeight.w700, maxW: 960);
+      c.drawRect(Rect.fromCenter(center: const Offset(W / 2, 1040), width: 260 * e1, height: 3), Paint()..color = _a(Colors.white, brandA * 0.7));
     }
 
-    // emblem + hook on the fallen-pieces scene
-    final cA = _c01((t - 0.64 * T0) / 0.45) * out;
-    if (cA > 0) {
-      final grow = _outBack((t - 0.66 * T0) / 0.6);
-      const ctr = Offset(W / 2, 900);
-      final r = 205 * grow;
-      c.drawCircle(ctr, r + 26, Paint()..color = _a(_acc, 0.20 * cA));
+    // Phase B: the two players (after brand fades).
+    final inB = _outCubic((t - 0.38 * T0) / 0.5);
+    final nb = inB * (1 - _c01((t - 0.68 * T0) / 0.35)) * out;
+    if (nb > 0.01) {
+      _text(c, src.white.toUpperCase(), Offset(90 - (1 - inB) * 180, 700), size: 96, ls: 1, ax: -1, ay: 0, alpha: nb, color: Colors.white, shadows: shadow, maxW: 920, font: _titleFont);
+      if (src.whiteRating != null) _text(c, 'RATING ${src.whiteRating}', Offset(94 - (1 - inB) * 180, 785), size: 30, ls: 6, ax: -1, ay: 0, alpha: nb * 0.82, color: const Color(0xFFCFE3F5), font: T.uiFont, w: FontWeight.w700);
+      c.drawRect(Rect.fromLTWH(94, 900, 860 * inB, 3), Paint()..color = _a(_acc, nb));
+      _text(c, 'VS', Offset(94, 965), size: 46, ls: 12, ax: -1, ay: 0, alpha: nb, color: _acc, shadows: shadow, font: _titleFont);
+      _text(c, src.black.toUpperCase(), Offset(990 + (1 - inB) * 180, 1125), size: 96, ls: 1, ax: 1, ay: 0, alpha: nb, color: Colors.white, shadows: shadow, maxW: 920, font: _titleFont);
+      if (src.blackRating != null) _text(c, 'RATING ${src.blackRating}', Offset(986 + (1 - inB) * 180, 1210), size: 30, ls: 6, ax: 1, ay: 0, alpha: nb * 0.82, color: const Color(0xFFCFE3F5), font: T.uiFont, w: FontWeight.w700);
+    }
+
+    // Phase C: emblem + hook (after players fade).
+    final cA = _c01((t - 0.72 * T0) / 0.4) * out;
+    if (cA > 0.01) {
+      final grow = _outBack((t - 0.74 * T0) / 0.55);
+      const ctr = Offset(W / 2, 840);
+      final r = 190 * grow;
+      c.drawCircle(ctr, r + 24, Paint()..color = _a(_acc, 0.18 * cA));
       for (var i = 0; i < 2; i++) {
         final e = ((t * 0.7) + i * 0.5) % 1.0;
-        c.drawCircle(ctr, r + 20 + 130 * e, Paint()
-          ..color = _a(_acc, 0.5 * (1 - e) * cA)
+        c.drawCircle(ctr, r + 20 + 120 * e, Paint()
+          ..color = _a(_acc, 0.45 * (1 - e) * cA)
           ..style = PaintingStyle.stroke
           ..strokeWidth = 4);
       }
@@ -900,11 +904,11 @@ class ReelPainter extends CustomPainter {
         ..color = _a(Colors.white, 0.9 * cA)
         ..style = PaintingStyle.stroke
         ..strokeWidth = 6);
-      _text(c, tl.hook, const Offset(W / 2, 1210), size: 46, ls: 4, ax: 0, ay: 0, alpha: cA * _outCubic((t - 0.74 * T0) / 0.4), color: Colors.white, shadows: shadow, maxW: 960, font: _titleFont);
-      if (src.event.isNotEmpty) _text(c, src.event.toUpperCase(), const Offset(W / 2, 1290), size: 28, ls: 8, ax: 0, ay: 0, alpha: cA * 0.8, color: const Color(0xFFCFE3F5), font: T.uiFont, w: FontWeight.w700, maxW: 960);
+      _text(c, tl.hook, const Offset(W / 2, 1145), size: 44, ls: 3, ax: 0, ay: 0, alpha: cA * _outCubic((t - 0.80 * T0) / 0.35), color: Colors.white, shadows: shadow, maxW: 940, font: _titleFont);
+      if (src.event.isNotEmpty) _text(c, src.event.toUpperCase(), const Offset(W / 2, 1225), size: 28, ls: 7, ax: 0, ay: 0, alpha: cA * 0.82, color: const Color(0xFFCFE3F5), font: T.uiFont, w: FontWeight.w700, maxW: 960);
     }
-    _dustOverlay(c, t, 0.9 * out);
-    _grain(c, t, 0.55 * out);
+    _dustOverlay(c, t, 0.85 * out);
+    _grain(c, t, 0.50 * out);
     if (t < 0.3) c.drawRect(const Rect.fromLTWH(0, 0, W, H), Paint()..color = _a(Colors.black, 1 - t / 0.3));
   }
 

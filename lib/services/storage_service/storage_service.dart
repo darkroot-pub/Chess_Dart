@@ -88,4 +88,16 @@ class StorageService {
 
   bool get onboarded => _p.getBool('onboarded') ?? false;
   Future<void> setOnboarded() => _p.setBool('onboarded', true);
+
+  // ---- Reel Studio preferences (remember user's chosen intro/music) ----
+  Map<String, dynamic> loadReelPrefs() {
+    try {
+      final s = _p.getString('reel_prefs');
+      return s == null ? <String, dynamic>{} : Map<String, dynamic>.from(jsonDecode(s) as Map);
+    } catch (_) {
+      return <String, dynamic>{};
+    }
+  }
+
+  Future<void> saveReelPrefs(Map<String, dynamic> v) => _p.setString('reel_prefs', jsonEncode(v));
 }

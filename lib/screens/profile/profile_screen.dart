@@ -12,6 +12,7 @@ import '../download/engine_download_screen.dart';
 import '../../widgets/cards/common.dart';
 import '../../widgets/cards/ui_kit.dart';
 import '../leaderboard/leaderboard_screen.dart';
+import '../multiplayer/online_game_screen.dart';
 import '../review/import_pgn_screen.dart';
 import '../review/review_screen.dart';
 import '../settings/settings_screen.dart';
@@ -258,7 +259,11 @@ class ProfileScreen extends StatelessWidget {
               Padding(
                 padding: const EdgeInsets.only(bottom: 10),
                 child: Pressable(
-                  onTap: g.ucis.isEmpty ? null : () => Navigator.of(context).push(MaterialPageRoute(builder: (_) => ReviewScreen(record: g))),
+                  onTap: g.ucis.isEmpty
+                      ? null
+                      : () => Navigator.of(context).push(MaterialPageRoute(
+                            builder: (_) => g.mode == 'online' ? OnlineGameScreen(gameId: g.id) : ReviewScreen(record: g),
+                          )),
                   child: Container(
                     padding: const EdgeInsets.all(12),
                     decoration: cardDeco(radius: 18),

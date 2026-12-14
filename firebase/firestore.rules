@@ -171,16 +171,37 @@ service cloud.firestore {
 
       match /players/{pid} {
         allow read: if signedIn();
-        // names and ratings are copied from the real profile, so nobody can pose as a stronger player
-        allow create: if isOwner(pid)
+
+        function validGuestPlayer(d) {
+          return d.keys().hasOnly(['name', 'rating', 'avatarUrl', 'joinedAt', 'guest', 'ownerUid'])
+            && d.guest == true
+            && d.ownerUid is string && d.ownerUid.size() >= 3
+            && d.name is string && d.name.size() >= 2 && d.name.size() <= 30
+            && d.rating is int && d.rating >= 100 && d.rating <= 3500
+            && d.avatarUrl is string && d.avatarUrl.size() <= 500
+            && d.joinedAt == request.time;
+        }
+
+        // Real account player: name/rating copied from the real profile (no impersonation).
+        // Guest/desk player: host or any signed-in user can add a named seat for school/shared-device tournaments.
+        // Guest ids start with "g_" so they never collide with real uids.
+        allow create: if signedIn()
           && get(tournamentPath(tid)).data.status == 'registration'
-          && request.resource.data.keys().hasOnly(['name', 'rating', 'avatarUrl', 'joinedAt'])
-          && request.resource.data.name == get(userPath(pid)).data.username
-          && request.resource.data.rating == get(userPath(pid)).data.rating
-          && request.resource.data.avatarUrl is string
-          && request.resource.data.joinedAt == request.time;
-        allow delete: if (isOwner(pid) || isHost(tid))
-          && get(tournamentPath(tid)).data.status == 'registration';
+          && (
+            (isOwner(pid)
+              && request.resource.data.keys().hasOnly(['name', 'rating', 'avatarUrl', 'joinedAt'])
+              && request.resource.data.name == get(userPath(pid)).data.username
+              && request.resource.data.rating == get(userPath(pid)).data.rating
+              && request.resource.data.avatarUrl is string
+              && request.resource.data.joinedAt == request.time)
+            ||
+            (pid.matches('^g_[A-Za-z0-9_-]{4,60}$')
+              && validGuestPlayer(request.resource.data)
+              && (request.resource.data.ownerUid == request.auth.uid || isHost(tid)))
+          );
+
+        allow delete: if signedIn() && get(tournamentPath(tid)).data.status == 'registration'
+          && (isOwner(pid) || isHost(tid) || (resource.data.guest == true && resource.data.ownerUid == request.auth.uid));
         allow update: if false;
       }
 

@@ -805,10 +805,15 @@ class _OnlineGameScreenState extends State<OnlineGameScreen> {
                   TextButton.icon(onPressed: () => setState(() => flipped = !flipped), icon: const Icon(Icons.swap_vert), label: const Text('Flip')),
                 ]),
                 if (gm.n > 0)
-                  Row(children: [
-                    Expanded(child: TextButton.icon(onPressed: _openReview, icon: const Icon(Icons.history), label: const Text('Review moves'))),
-                  ]),
-                if (fb.isAdmin && gm.active && player)
+              Row(children: [
+                Expanded(child: TextButton.icon(onPressed: _openReview, icon: const Icon(Icons.history), label: const Text('Review moves'))),
+              ]),
+            if (gm.endedOnTime && player)
+              Padding(
+                padding: const EdgeInsets.only(top: 4),
+                child: Text('Timed out? Use "Ask to continue" below to resume from this position.', style: TextStyle(color: C.text2, fontSize: 12), textAlign: TextAlign.center),
+              ),
+                if (fb.isAdmin && gm.active && player && s.showAdminHints)
                   Row(mainAxisAlignment: MainAxisAlignment.spaceAround, children: [
                     TextButton.icon(onPressed: _adminHint, icon: const Icon(Icons.lightbulb_outline, color: C.primary), label: const Text('Admin Hint')),
                     TextButton.icon(onPressed: _adminAnalyse, icon: const Icon(Icons.analytics_outlined, color: C.primary), label: const Text('Analyse')),

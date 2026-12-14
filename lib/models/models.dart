@@ -3,12 +3,14 @@ import 'dart:convert';
 class AppSettings {
   bool sound = true, vibration = true, showLegal = true, autoQueen = false, coords = true,
       animateMoves = true, highlightLast = true, guardianChat = true, guardianPuzzles = true, guardianSpin = true, premoves = true, guardianTaunts = true;
+  bool showAdminHints = false; // admin-only: show live hint/analyse tools in online games
   int boardTheme = 6; // Ocean
   String pieceSet = 'cburnett';
   Map<String, dynamic> toJson() => {
         'sound': sound, 'vibration': vibration, 'showLegal': showLegal, 'autoQueen': autoQueen,
         'coords': coords, 'animateMoves': animateMoves, 'highlightLast': highlightLast, 'guardianChat': guardianChat,
-        'guardianPuzzles': guardianPuzzles, 'guardianSpin': guardianSpin, 'guardianTaunts': guardianTaunts, 'premoves': premoves, 'boardTheme': boardTheme, 'pieceSet': pieceSet,
+        'guardianPuzzles': guardianPuzzles, 'guardianSpin': guardianSpin, 'guardianTaunts': guardianTaunts, 'premoves': premoves,
+        'showAdminHints': showAdminHints, 'boardTheme': boardTheme, 'pieceSet': pieceSet,
       };
   static AppSettings fromJson(Map<String, dynamic> j) {
     final s = AppSettings();
@@ -24,6 +26,7 @@ class AppSettings {
     s.guardianSpin = j['guardianSpin'] ?? true;
     s.guardianTaunts = j['guardianTaunts'] ?? true;
     s.premoves = j['premoves'] ?? true;
+    s.showAdminHints = j['showAdminHints'] ?? false;
     s.boardTheme = j['boardTheme'] ?? 6;
     s.pieceSet = j['pieceSet'] ?? 'cburnett';
     return s;

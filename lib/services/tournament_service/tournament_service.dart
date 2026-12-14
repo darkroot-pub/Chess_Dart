@@ -252,6 +252,31 @@ class TournamentService {
     TournamentWatcher.instance.refresh();
   }
 
+  /// Adds a named player seat (no account/device needed). Saved in DB so school/shared-device tournaments work.
+  Future<void> addGuestPlayer(Tournament t, {required String name, int rating = 1200}) async {
+    final clean = name.trim().replaceAll(RegExp(r'[\s]+'), ' ');
+    if (clean.length < 2) throw 'Enter a player name (at least 2 characters).';
+    if (clean.length > 30) throw 'Name is too long (max 30).';
+    final safeRating = rating.clamp(100, 3500);
+    final id = 'g_${DateTime.now().microsecondsSinceEpoch.toRadixString(36)}_${Random().nextInt(0x7fffffff).toRadixString(36)}';
+    final batch = db.batch();
+    batch.set(_col.doc(t.id).collection('players').doc(id), {
+      'name': clean,
+      'rating': safeRating,
+      'avatarUrl': '',
+      'joinedAt': FieldValue.serverTimestamp(),
+      'guest': true,
+      'ownerUid': _uid,
+    });
+    batch.update(_col.doc(t.id), {'playerCount': FieldValue.increment(1)});
+    try {
+      await batch.commit();
+    } on FirebaseException catch (e) {
+      if (e.code == 'permission-denied') throw 'Could not add player (tournament may be full or already started).';
+      rethrow;
+    }
+  }
+
   Future<void> leave(Tournament t) async {
     final uid = _uid;
     final batch = db.batch();
@@ -285,13 +310,20 @@ class TournamentService {
 
   List<PairingRec> _recs(List<TPairing> l) => l.map((p) => p.rec).toList();
 
+  bool _isGuestId(String id) => id.startsWith('g_');
+
   Future<void> _writeRound(Tournament t, List<PairingRec> pairs, List<TPlayer> players) async {
-    final hostState = _isAdmin ? 'admin' : await _games.ensureTournamentHost(t.id);
-    if (hostState.startsWith('owned') || hostState.startsWith('check')) throw 'Tournament host record: $hostState';
     final names = {for (final p in players) p.id: p.name};
+    final hasOnlineGames = pairs.any((g) => !g.isBye && !_isGuestId(g.white) && !_isGuestId(g.black!));
+    String hostState = 'not-needed';
+    if (hasOnlineGames) {
+      hostState = _isAdmin ? 'admin' : await _games.ensureTournamentHost(t.id);
+      if (hostState.startsWith('owned') || hostState.startsWith('check')) throw 'Tournament host record: $hostState';
+    }
     final docs = await Future.wait(pairs.map((g) async {
       String? gid;
-      if (!g.isBye) {
+      // Guest/desk players have no account to move online pieces: keep as table game (host enters result / plays on shared device).
+      if (!g.isBye && !_isGuestId(g.white) && !_isGuestId(g.black!)) {
         gid = await _step('Create game (Realtime DB, host record: $hostState)', () => _games.createTournamentGame(tid: t.id, white: g.white, black: g.black!, minutes: t.minutes, incSec: t.incSec));
       }
       return {

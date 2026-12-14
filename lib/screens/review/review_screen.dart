@@ -103,8 +103,7 @@ class _ReviewScreenState extends State<ReviewScreen> {
       appBar: AppBar(
         title: const Text('Game Review'),
         actions: [
-          if (FirebaseService.instance.isAdmin)
-            IconButton(icon: const Icon(Icons.movie_creation_outlined), tooltip: 'Make a video', onPressed: () => openReelForRecord(context, widget.record, analysis: an)),
+          IconButton(icon: const Icon(Icons.movie_creation_outlined), tooltip: 'Make a video (Reel)', onPressed: () => openReelForRecord(context, widget.record, analysis: an)),
           IconButton(icon: const Icon(Icons.copy_all_outlined), tooltip: 'Copy PGN', onPressed: () {
             Clipboard.setData(ClipboardData(text: widget.record.pgn));
             snack(context, 'PGN copied');

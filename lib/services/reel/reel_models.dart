@@ -36,6 +36,32 @@ class ReelSource {
 
 enum ReelMusic { phonk, phonkAggro, phonkMemphis, phonkBrazil, drill, darkTrap, lofi, cinematic, synthwave, chiptune, edm, none }
 
+enum ReelFont { title, modern, display, classic, mono, poppins, archivo, interBold }
+
+extension ReelFontX on ReelFont {
+  String get label => switch (this) {
+        ReelFont.title => 'Cinzel (Title)',
+        ReelFont.modern => 'Inter (Modern)',
+        ReelFont.display => 'Anton (Display)',
+        ReelFont.classic => 'Crimson Text (Classic)',
+        ReelFont.mono => 'Anonymous Pro (Mono)',
+        ReelFont.poppins => 'Poppins (Clean)',
+        ReelFont.archivo => 'Archivo Black (Bold)',
+        ReelFont.interBold => 'Inter ExtraBold (Strong)',
+      };
+  String get fontFamilyName => family ?? 'System default';
+  String? get family => switch (this) {
+        ReelFont.title => 'Cinzel',
+        ReelFont.modern => 'Inter',
+        ReelFont.display => 'Anton',
+        ReelFont.classic => 'CrimsonText',
+        ReelFont.mono => 'AnonymousPro',
+        ReelFont.poppins => 'Poppins',
+        ReelFont.archivo => 'ArchivoBlack',
+        ReelFont.interBold => 'Inter',
+      };
+}
+
 extension ReelMusicX on ReelMusic {
   String get label => switch (this) {
         ReelMusic.phonk => 'Phonk · Drift',
@@ -335,12 +361,12 @@ const List<String> kReelAccentNames = ['Red', 'Orange', 'Gold', 'Green', 'Cyan',
 
 const List<String> kReelFonts = ['Poppins', 'Anton', 'ArchivoBlack', 'InterReel', 'CrimsonText', 'AnonymousPro'];
 const Map<String, String> kReelFontNames = {
-  'Poppins': 'Poppins',
-  'Anton': 'Anton (condensed)',
-  'ArchivoBlack': 'Archivo Black',
-  'InterReel': 'Inter',
-  'CrimsonText': 'Crimson (serif)',
-  'AnonymousPro': 'Mono',
+  'Poppins': 'Poppins (Clean)',
+  'Anton': 'Anton (Impact / Display)',
+  'ArchivoBlack': 'Archivo Black (Heavy)',
+  'InterReel': 'Inter (Modern UI)',
+  'CrimsonText': 'Crimson Text (Serif)',
+  'AnonymousPro': 'Anonymous Pro (Mono)',
 };
 
 const List<String> kReelPieceSets = [
