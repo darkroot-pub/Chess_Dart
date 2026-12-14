@@ -96,10 +96,10 @@ extension PieceLookX on PieceLook {
       };
 }
 
-enum ReelPace { fast, normal, dramatic }
+enum ReelPace { even, fast, normal, dramatic }
 
 extension ReelPaceX on ReelPace {
-  String get label => switch (this) { ReelPace.fast => 'Fast', ReelPace.normal => 'Normal', ReelPace.dramatic => 'Dramatic' };
+  String get label => switch (this) { ReelPace.even => 'Normal · every move equal', ReelPace.fast => 'Fast', ReelPace.normal => 'Lively', ReelPace.dramatic => 'Dramatic' };
 }
 
 enum ReelStyle { review, phonk, neon, gold, clean, broadcast, creator, night, cyber, arcade, anime }
@@ -362,12 +362,26 @@ class ReelOptions {
   String hook; // intro sub-headline ("" = made automatically)
   String handle; // outro call to action
   bool flipped, showCaptured, showMoveText, captions, evalBar, quiz;
-  double maxMoveSeconds; // length budget for the moves (12 = quick, 26 = standard, 38 = long)
+  double maxMoveSeconds; // length budget for the moves (12 = quick, 26 = standard, 38 = long); ignored by the "even" pace
+
+  /// Music chosen from the phone (decoded natively). When set it replaces the generated music, and the video follows
+  /// its tempo ([customBpm], detected automatically and adjustable).
+  String? customMusicPath, customMusicName;
+  double customMusicStart = 0, customMusicLength = 0, customBpm = 120;
+
+  /// Level of the piece / board sound effects: 0 = off ... 1 = normal ... 1.6 = loud.
+  double sfxLevel = 1.0;
+
+  double get bpm => customMusicPath != null ? customBpm : music.bpm;
+
+  /// Photo-scene intro (6 s). Null = the template's own choice.
+  bool? cinematic;
+  bool get cinematicIntro => cinematic ?? template.introSeconds > 4;
   ReelOptions({
     required this.template,
     required this.music,
     this.sfx = ReelSfxPack.wood,
-    this.pace = ReelPace.normal,
+    this.pace = ReelPace.even,
     this.look = PieceLook.original,
     this.accent,
     required this.pieceSet,

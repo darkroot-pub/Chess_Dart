@@ -4,6 +4,9 @@ import android.app.Activity
 import android.content.ContentValues
 import android.content.Intent
 import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.media.MediaMetadataRetriever
+import android.provider.OpenableColumns
 import android.media.MediaCodec
 import android.media.MediaCodecInfo
 import android.media.MediaExtractor
@@ -18,7 +21,9 @@ import io.flutter.plugin.common.BinaryMessenger
 import io.flutter.plugin.common.MethodCall
 import io.flutter.plugin.common.MethodChannel
 import java.io.File
+import java.io.ByteArrayOutputStream
 import java.nio.ByteBuffer
+import java.nio.ByteOrder
 import java.util.concurrent.Executors
 
 /**
@@ -39,11 +44,79 @@ class ReelBridge(private val activity: Activity, messenger: BinaryMessenger) : M
     private var vFps = 30
     private val vInfo = MediaCodec.BufferInfo()
 
+    private var pending: MethodChannel.Result? = null
+    private val pickCode = 7421
+
     init {
         channel.setMethodCallHandler(this)
     }
 
+    // ------------------------------------------------------------------ file picker (music, intro pictures / video)
+    private fun pick(kind: String, multiple: Boolean, result: MethodChannel.Result) {
+        if (pending != null) {
+            result.error("busy", "A file picker is already open", null)
+            return
+        }
+        val intent = Intent(Intent.ACTION_OPEN_DOCUMENT)
+        intent.addCategory(Intent.CATEGORY_OPENABLE)
+        intent.type = when (kind) {
+            "audio" -> "audio/*"
+            "video" -> "video/*"
+            else -> "image/*"
+        }
+        if (multiple) intent.putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true)
+        pending = result
+        activity.startActivityForResult(intent, pickCode)
+    }
+
+    /** Called by MainActivity. Copies the chosen files into the app cache so Dart can read them by path. */
+    fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?): Boolean {
+        if (requestCode != pickCode) return false
+        val res = pending
+        pending = null
+        if (res == null) return true
+        if (resultCode != Activity.RESULT_OK || data == null) {
+            res.success(ArrayList<HashMap<String, String>>())
+            return true
+        }
+        val uris = ArrayList<Uri>()
+        val clip = data.clipData
+        if (clip != null) {
+            for (i in 0 until clip.itemCount) uris.add(clip.getItemAt(i).uri)
+        } else if (data.data != null) {
+            uris.add(data.data!!)
+        }
+        io.execute {
+            try {
+                val out = ArrayList<HashMap<String, String>>()
+                for ((i, uri) in uris.withIndex()) {
+                    var name = "file"
+                    activity.contentResolver.query(uri, null, null, null, null)?.use { c ->
+                        val idx = c.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+                        if (idx >= 0 && c.moveToFirst()) name = c.getString(idx) ?: "file"
+                    }
+                    val dest = File(activity.cacheDir, "reel_pick_" + System.nanoTime() + "_" + i)
+                    activity.contentResolver.openInputStream(uri)!!.use { input ->
+                        dest.outputStream().use { input.copyTo(it) }
+                    }
+                    val m = HashMap<String, String>()
+                    m["path"] = dest.absolutePath
+                    m["name"] = name
+                    out.add(m)
+                }
+                activity.runOnUiThread { res.success(out) }
+            } catch (e: Throwable) {
+                activity.runOnUiThread { res.error("pick", e.message ?: e.toString(), null) }
+            }
+        }
+        return true
+    }
+
     override fun onMethodCall(call: MethodCall, result: MethodChannel.Result) {
+        if (call.method == "pickFile") {
+            pick(call.argument<String>("kind") ?: "image", call.argument<Boolean>("multiple") ?: false, result)
+            return
+        }
         io.execute {
             try {
                 var out: Any? = null
@@ -70,6 +143,13 @@ class ReelBridge(private val activity: Activity, messenger: BinaryMessenger) : M
                     )
                     "saveToGallery" -> out = saveToGallery(call.argument<String>("path")!!, call.argument<String>("name")!!)
                     "share" -> share(call.argument<String>("uri")!!)
+                    "audioInfo" -> out = audioInfo(call.argument<String>("path")!!)
+                    "decodeAudio" -> out = decodeAudio(
+                        call.argument<String>("path")!!,
+                        call.argument<Double>("start")!!,
+                        call.argument<Double>("seconds")!!
+                    )
+                    "videoFrames" -> out = videoFrames(call.argument<String>("path")!!, call.argument<Int>("count")!!)
                     else -> {
                         activity.runOnUiThread { result.notImplemented() }
                         return@execute
@@ -319,5 +399,130 @@ class ReelBridge(private val activity: Activity, messenger: BinaryMessenger) : M
         val chooser = Intent.createChooser(intent, "Share video")
         chooser.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         activity.runOnUiThread { activity.startActivity(chooser) }
+    }
+
+    // ------------------------------------------------------------------ own music: length + decode to 44.1 kHz mono PCM
+    private fun audioInfo(path: String): HashMap<String, Any> {
+        val r = MediaMetadataRetriever()
+        try {
+            r.setDataSource(path)
+            val ms = r.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() ?: 0L
+            val m = HashMap<String, Any>()
+            m["seconds"] = ms / 1000.0
+            return m
+        } finally {
+            r.release()
+        }
+    }
+
+    private fun decodeAudio(path: String, startSec: Double, seconds: Double): ByteArray {
+        val target = (seconds * 44100).toInt()
+        val out = ShortArray(target)
+        val ex = MediaExtractor()
+        ex.setDataSource(path)
+        val track = firstTrack(ex, "audio/")
+        ex.selectTrack(track)
+        val fmt = ex.getTrackFormat(track)
+        val mime = fmt.getString(MediaFormat.KEY_MIME)!!
+        var rate = fmt.getInteger(MediaFormat.KEY_SAMPLE_RATE)
+        var channels = fmt.getInteger(MediaFormat.KEY_CHANNEL_COUNT)
+        var floatPcm = false
+        if (startSec > 0.05) ex.seekTo((startSec * 1000000.0).toLong(), MediaExtractor.SEEK_TO_CLOSEST_SYNC)
+        val codec = MediaCodec.createDecoderByType(mime)
+        codec.configure(fmt, null, null, 0)
+        codec.start()
+        val info = MediaCodec.BufferInfo()
+        var inputDone = false
+        var outputDone = false
+        var inFrames = 0L
+        var spins = 0
+        try {
+            while (!outputDone) {
+                if (!inputDone) {
+                    val ii = codec.dequeueInputBuffer(10000L)
+                    if (ii >= 0) {
+                        val ib = codec.getInputBuffer(ii)!!
+                        val size = ex.readSampleData(ib, 0)
+                        if (size < 0) {
+                            codec.queueInputBuffer(ii, 0, 0, 0L, MediaCodec.BUFFER_FLAG_END_OF_STREAM)
+                            inputDone = true
+                        } else {
+                            codec.queueInputBuffer(ii, 0, size, ex.sampleTime, 0)
+                            ex.advance()
+                        }
+                    }
+                }
+                val oi = codec.dequeueOutputBuffer(info, 10000L)
+                if (oi == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED) {
+                    val nf = codec.outputFormat
+                    rate = nf.getInteger(MediaFormat.KEY_SAMPLE_RATE)
+                    channels = nf.getInteger(MediaFormat.KEY_CHANNEL_COUNT)
+                    floatPcm = nf.containsKey("pcm-encoding") && nf.getInteger("pcm-encoding") == 4
+                } else if (oi >= 0) {
+                    val ob = codec.getOutputBuffer(oi)
+                    if (ob != null && info.size > 0) {
+                        ob.position(info.offset)
+                        ob.limit(info.offset + info.size)
+                        ob.order(ByteOrder.LITTLE_ENDIAN)
+                        val bytesPer = if (floatPcm) 4 else 2
+                        val frames = info.size / (bytesPer * channels)
+                        val ratio = 44100.0 / rate
+                        for (f in 0 until frames) {
+                            var acc = 0.0
+                            for (c in 0 until channels) {
+                                acc += if (floatPcm) ob.getFloat() * 32767.0 else ob.getShort().toDouble()
+                            }
+                            val v = (acc / channels).toInt().coerceIn(-32768, 32767).toShort()
+                            val o0 = Math.floor((inFrames + f) * ratio).toInt()
+                            val o1 = Math.floor((inFrames + f + 1) * ratio).toInt()
+                            var o = o0
+                            while (o < o1) {
+                                if (o in 0 until target) out[o] = v
+                                o++
+                            }
+                        }
+                        inFrames += frames
+                    }
+                    if ((info.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM) != 0) outputDone = true
+                    codec.releaseOutputBuffer(oi, false)
+                    if (Math.floor(inFrames * (44100.0 / rate)) >= target) outputDone = true
+                } else if (oi == MediaCodec.INFO_TRY_AGAIN_LATER && inputDone) {
+                    spins++
+                    if (spins > 300) outputDone = true
+                }
+            }
+        } finally {
+            try { codec.stop() } catch (e: Throwable) {}
+            codec.release()
+            ex.release()
+        }
+        val bb = ByteBuffer.allocate(target * 2).order(ByteOrder.LITTLE_ENDIAN)
+        bb.asShortBuffer().put(out)
+        return bb.array()
+    }
+
+    // ------------------------------------------------------------------ own intro video: a few frames as JPEG
+    private fun videoFrames(path: String, count: Int): ArrayList<ByteArray> {
+        val r = MediaMetadataRetriever()
+        val out = ArrayList<ByteArray>()
+        try {
+            r.setDataSource(path)
+            val durMs = r.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() ?: 1000L
+            for (i in 0 until count) {
+                val frac = 0.10 + 0.78 * (i.toDouble() / Math.max(1, count - 1))
+                var bmp = r.getFrameAtTime((durMs * frac * 1000.0).toLong(), MediaMetadataRetriever.OPTION_CLOSEST_SYNC) ?: continue
+                val longest = Math.max(bmp.width, bmp.height)
+                if (longest > 1920) {
+                    val s = 1920.0 / longest
+                    bmp = Bitmap.createScaledBitmap(bmp, (bmp.width * s).toInt(), (bmp.height * s).toInt(), true)
+                }
+                val bos = ByteArrayOutputStream()
+                bmp.compress(Bitmap.CompressFormat.JPEG, 88, bos)
+                out.add(bos.toByteArray())
+            }
+        } finally {
+            r.release()
+        }
+        return out
     }
 }

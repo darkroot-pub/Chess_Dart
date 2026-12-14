@@ -144,3 +144,28 @@ green "better move" arrows and the evaluation graph, exactly like the in-app Gam
 When a player finishes a game against the AI, the app also writes it to `aiGames/` (Realtime Database). Older games are
 uploaded once at the next app start (up to 60). Admin > All matches > **vs Computer** lists them: make a video or
 delete the copy. Players can only create their own record; only the admin can read or delete.
+
+
+## 7. Rejoin your games, and continue a game that ended on time
+
+**Redeploy both rule files** (`firestore.rules` and `database.rules.json`).
+
+* Every online game (quick match, rooms, challenges, tournaments) is saved move by move. Leaving a game does not end it:
+  the clock keeps running. **Online > Your games** lists every game you can go back to ("Your move" / "Opponent's move"),
+  and you get a notification when it is your turn while the app is running.
+* A game that **ended on time** shows "Ask <opponent> to continue". The opponent gets a notification and an Accept /
+  Decline box. If they accept, the game goes on from the same position and both clocks get at least half of the starting
+  time back (a game can be continued up to 3 times). The continued game is not rated a second time (the timeout was
+  already counted).
+* **Tournament games** can be continued too while the tournament is running (for knockouts: only in the current round).
+  The recorded result is cleared when the game restarts and recorded again when it finishes.
+* New database nodes: `userGames/{uid}/{game}` (index of your games) and `games/{id}/resume`, `games/{id}/resumes`.
+
+### Reel Studio: your own files
+* **Music from your phone** (mp3, m4a, wav ...): the moves follow the song's tempo (detected automatically, adjustable
+  with the tempo buttons), you choose where in the song to start. Sound effects are mixed on top (level: off / low /
+  normal / loud). Use only music you are allowed to publish.
+* **Intro from your phone**: up to 3 photos or a video (3 frames are taken) become the three cinematic intro shots, and
+  you can choose the logo shown in the intro ring.
+* **Pace "Normal · every move equal"** (now the default): every move gets the same time, however long the game is.
+* The eval bar now glides smoothly to its new value during each move.

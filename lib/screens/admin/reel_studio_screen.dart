@@ -1,3 +1,6 @@
+import 'dart:io';
+import 'dart:math' as math;
+import 'dart:typed_data';
 import 'dart:ui' as ui;
 import 'package:audioplayers/audioplayers.dart';
 import 'package:flutter/material.dart';
@@ -5,6 +8,7 @@ import '../../core/theme/app_theme.dart';
 import '../../services/chess_service/chess_game.dart';
 import '../../services/reel/music_synth.dart';
 import '../../services/reel/reel_assets.dart';
+import '../../services/reel/reel_device.dart';
 import '../../services/reel/reel_exporter.dart';
 import '../../services/reel/reel_models.dart';
 import '../../services/reel/reel_painter.dart';
@@ -118,14 +122,16 @@ class _ReelStudioScreenState extends State<ReelStudioScreen> with SingleTickerPr
     _prepareMusic();
   }
 
-  String _keyNow() => '${o.music.index}|${o.sfx.index}|${tl.total.toStringAsFixed(3)}|${tl.moves.length}|${tl.movesStart.toStringAsFixed(3)}|${tl.captions.length}|${tl.quizStart}';
+  String _keyNow() => '${o.music.index}|${o.sfx.index}|${o.sfxLevel}|${o.customMusicPath}|${o.customMusicStart}|${tl.total.toStringAsFixed(3)}|${tl.moves.length}|${tl.movesStart.toStringAsFixed(3)}|${tl.captions.length}|${tl.quizStart}';
 
   Future<void> _prepareMusic() async {
     final key = _keyNow();
     if (key == _wavKey) return;
     setState(() => musicBusy = true);
     try {
-      final pcm = await MusicSynth.render(o.music, tl.total, tl.movesStart, tl.sfx, o.sfx);
+      Uint8List? custom;
+      if (o.customMusicPath != null) custom = await ReelDevice.decodeAudio(o.customMusicPath!, o.customMusicStart, tl.total);
+      final pcm = await MusicSynth.render(o.music, tl.total, tl.movesStart, tl.sfx, o.sfx, custom, o.sfxLevel);
       final path = await ReelExporter.writeWav(pcm);
       if (!mounted || key != _keyNow()) return;
       wavPath = path;
@@ -205,6 +211,77 @@ class _ReelStudioScreenState extends State<ReelStudioScreen> with SingleTickerPr
       if (mounted) setState(() => error = '$e');
     }
     if (mounted) setState(() => exporting = false);
+  }
+
+  // ------------------------------------------------------------------ files from the phone
+  Future<void> _pickMusic() async {
+    try {
+      final files = await ReelDevice.pick('audio');
+      if (files.isEmpty) return;
+      final f = files.first;
+      setState(() { musicBusy = true; error = null; });
+      final len = await ReelDevice.audioSeconds(f.path);
+      final probe = await ReelDevice.decodeAudio(f.path, 0, math.min(45.0, len > 10 ? len : 30.0));
+      final bpm = await estimateTempo(probe);
+      o.customMusicPath = f.path;
+      o.customMusicName = f.name;
+      o.customMusicLength = len;
+      o.customMusicStart = 0;
+      o.customBpm = bpm;
+      _rebuild();
+    } catch (e) {
+      if (mounted) setState(() { error = 'Could not use that file: $e'; musicBusy = false; });
+    }
+  }
+
+  void _clearMusic() {
+    o.customMusicPath = null;
+    o.customMusicName = null;
+    _wavKey = null;
+    _rebuild();
+  }
+
+  void _setBpm(double v) {
+    o.customBpm = v.clamp(50.0, 220.0);
+    _rebuild();
+  }
+
+  Future<void> _pickIntroImages() async {
+    try {
+      final files = await ReelDevice.pick('image', multiple: true);
+      if (files.isEmpty) return;
+      final bytes = [for (final f in files.take(3)) await File(f.path).readAsBytes()];
+      await assets.setCustomScenes(bytes);
+      o.cinematic = true;
+      _rebuild();
+    } catch (e) {
+      if (mounted) setState(() => error = 'Could not use those pictures: $e');
+    }
+  }
+
+  Future<void> _pickIntroVideo() async {
+    try {
+      final files = await ReelDevice.pick('video');
+      if (files.isEmpty) return;
+      final frames = await ReelDevice.videoFrames(files.first.path, count: 3);
+      if (frames.isEmpty) throw 'no frames could be read';
+      await assets.setCustomScenes(frames);
+      o.cinematic = true;
+      _rebuild();
+    } catch (e) {
+      if (mounted) setState(() => error = 'Could not use that video: $e');
+    }
+  }
+
+  Future<void> _pickLogo() async {
+    try {
+      final files = await ReelDevice.pick('image');
+      if (files.isEmpty) return;
+      await assets.setCustomEmblem(await File(files.first.path).readAsBytes());
+      if (mounted) setState(() {});
+    } catch (e) {
+      if (mounted) setState(() => error = 'Could not use that picture: $e');
+    }
   }
 
   // ------------------------------------------------------------------ UI building blocks
@@ -414,11 +491,60 @@ class _ReelStudioScreenState extends State<ReelStudioScreen> with SingleTickerPr
           _switch('Show captured pieces', o.showCaptured, (v) => setState(() => o.showCaptured = v)),
         ]),
 
+        _section('Intro', Icons.movie_filter_outlined, [
+          _switch('Cinematic intro (photo scenes, 6 s)', o.cinematicIntro, (v) { o.cinematic = v; _rebuild(); }, sub: 'Off = short graphic intro'),
+          _label('Background from your phone'),
+          Wrap(spacing: 8, runSpacing: 4, children: [
+            OutlinedButton.icon(onPressed: exporting ? null : _pickIntroImages, icon: const Icon(Icons.photo_library_outlined), label: const Text('Photos (up to 3)')),
+            OutlinedButton.icon(onPressed: exporting ? null : _pickIntroVideo, icon: const Icon(Icons.video_library_outlined), label: const Text('Video')),
+            if (assets.customScenes) TextButton(onPressed: exporting ? null : () { assets.resetScenes(); setState(() {}); }, child: const Text('Use built-in scenes')),
+          ]),
+          if (assets.customScenes) const Padding(padding: EdgeInsets.only(top: 4), child: Text('Your pictures are used as the three intro shots (a video contributes three frames).', style: TextStyle(color: C.text2, fontSize: 12))),
+          _label('Logo in the intro ring'),
+          Wrap(spacing: 8, children: [
+            OutlinedButton.icon(onPressed: exporting ? null : _pickLogo, icon: const Icon(Icons.account_circle_outlined), label: const Text('Choose a picture')),
+            if (assets.customEmblem) TextButton(onPressed: exporting ? null : () { assets.resetEmblem(); setState(() {}); }, child: const Text('Use the app icon')),
+          ]),
+        ]),
+
         _section('Sound', Icons.music_note_outlined, [
-          _label('Music (original, copyright-free)'),
-          _chips<ReelMusic>(ReelMusic.values, o.music, (m) => m.label, (m) { o.music = m; _rebuild(); }),
+          _label('Music from your phone'),
+          if (o.customMusicPath == null)
+            OutlinedButton.icon(onPressed: exporting ? null : _pickMusic, icon: const Icon(Icons.library_music_outlined), label: const Text('Choose a song (mp3, m4a, wav ...)'))
+          else ...[
+            Row(children: [
+              const Icon(Icons.audiotrack, color: C.primary, size: 20),
+              const SizedBox(width: 8),
+              Expanded(child: Text(o.customMusicName ?? 'My song', maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w700))),
+              TextButton(onPressed: exporting ? null : _clearMusic, child: const Text('Remove')),
+            ]),
+            Row(children: [
+              const Text('Tempo', style: TextStyle(color: C.text2, fontSize: 12.5)),
+              const SizedBox(width: 8),
+              IconButton(visualDensity: VisualDensity.compact, onPressed: exporting ? null : () => _setBpm(o.customBpm - 1), icon: const Icon(Icons.remove_circle_outline)),
+              Text('${o.customBpm.round()} BPM', style: const TextStyle(fontWeight: FontWeight.w800)),
+              IconButton(visualDensity: VisualDensity.compact, onPressed: exporting ? null : () => _setBpm(o.customBpm + 1), icon: const Icon(Icons.add_circle_outline)),
+              TextButton(onPressed: exporting ? null : () => _setBpm(o.customBpm / 2), child: const Text('÷2')),
+              TextButton(onPressed: exporting ? null : () => _setBpm(o.customBpm * 2), child: const Text('×2')),
+            ]),
+            if (o.customMusicLength - tl.total > 2) ...[
+              Text('Start at ${_mmss(o.customMusicStart)}', style: const TextStyle(color: C.text2, fontSize: 12.5)),
+              Slider(
+                value: o.customMusicStart.clamp(0.0, o.customMusicLength - tl.total),
+                min: 0,
+                max: o.customMusicLength - tl.total,
+                onChanged: exporting ? null : (v) => setState(() => o.customMusicStart = v),
+                onChangeEnd: exporting ? null : (v) { o.customMusicStart = v; _rebuild(); },
+              ),
+            ],
+            const Text('The moves follow the tempo of your song. If the beat feels off, use the tempo buttons (÷2 / ×2 fix half or double detection).', style: TextStyle(color: C.text2, fontSize: 12)),
+          ],
+          _label('Or generated music (original, copyright-free)'),
+          _chips<ReelMusic>(ReelMusic.values, o.music, (m) => m.label, (m) { o.music = m; if (o.customMusicPath != null) _clearMusic(); else _rebuild(); }),
           _label('Piece & board sounds'),
           _chips<ReelSfxPack>(ReelSfxPack.values, o.sfx, (p) => p.label, (p) { o.sfx = p; _rebuild(); }),
+          _label('Sound effect level'),
+          _chips<double>(const [0.0, 0.5, 1.0, 1.6], o.sfxLevel, (v) => v == 0 ? 'Off' : (v < 1 ? 'Low' : (v == 1 ? 'Normal' : 'Loud')), (v) { o.sfxLevel = v; _rebuild(); }),
         ]),
 
         _section('Story', Icons.auto_stories_outlined, [
@@ -436,8 +562,18 @@ class _ReelStudioScreenState extends State<ReelStudioScreen> with SingleTickerPr
         _section('Pace & length', Icons.speed_outlined, [
           _label('Pace'),
           _chips<ReelPace>(ReelPace.values, o.pace, (p) => p.label, (p) { o.pace = p; _rebuild(); }),
-          _label('Video length'),
-          _chips<double>(const [12.0, 26.0, 38.0], o.maxMoveSeconds, (v) => v <= 12 ? 'Quick' : (v <= 26 ? 'Standard' : 'Long'), (v) { o.maxMoveSeconds = v; _rebuild(); }),
+          if (o.pace == ReelPace.even)
+            const Padding(padding: EdgeInsets.only(top: 6), child: Text('Every move plays at the same comfortable speed, however long the game is.', style: TextStyle(color: C.text2, fontSize: 12)))
+          else ...[
+            _label('Video length'),
+            _chips<double>(const [12.0, 26.0, 38.0], o.maxMoveSeconds, (v) => v <= 12 ? 'Quick' : (v <= 26 ? 'Standard' : 'Long'), (v) { o.maxMoveSeconds = v; _rebuild(); }),
+          ],
+          const SizedBox(height: 8),
+          Row(children: [
+            Icon(tl.total > 60 ? Icons.warning_amber_rounded : Icons.timer_outlined, size: 18, color: tl.total > 60 ? C.warning : C.text2),
+            const SizedBox(width: 6),
+            Expanded(child: Text('Video length ${_mmss(tl.total)}${tl.total > 60 ? ' · over 60 s, too long for a Short; pick Lively / Fast pace to shorten it' : ''}', style: TextStyle(color: tl.total > 60 ? C.warning : C.text2, fontSize: 12.5))),
+          ]),
         ]),
 
         const SizedBox(height: 14),

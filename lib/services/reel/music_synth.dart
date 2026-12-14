@@ -9,8 +9,12 @@ const int kReelSampleRate = 44100;
 /// The tempo equals [ReelMusic.bpm], so every chess move lands on the beat of the video.
 class MusicSynth {
   /// 16-bit mono little-endian PCM of [seconds] length, with the effects of the video mixed in.
-  static Future<Uint8List> render(ReelMusic music, double seconds, double drop, List<ReelSfx> sfx, [ReelSfxPack pack = ReelSfxPack.wood]) {
+  /// [custom] is 16-bit mono 44.1 kHz PCM of the user's own song (already cut to [seconds]); it replaces the generated music.
+  static Future<Uint8List> render(ReelMusic music, double seconds, double drop, List<ReelSfx> sfx,
+      [ReelSfxPack pack = ReelSfxPack.wood, Uint8List? custom, double sfxLevel = 1.0]) {
     return compute(_renderEntry, <String, Object>{
+      if (custom != null) 'custom': custom,
+      'level': sfxLevel,
       'm': music.index,
       'sec': seconds,
       'drop': drop,
@@ -25,10 +29,19 @@ Uint8List _renderEntry(Map<String, Object> a) {
   final seconds = a['sec'] as double;
   final pack = ReelSfxPack.values[a['pack'] as int];
   final s = _Synth(seconds);
-  if (music != ReelMusic.none) s.song(music, a['drop'] as double);
-  for (final e in (a['sfx'] as List)) {
-    final l = e as List;
-    s.effect((l[0] as num).toDouble(), l[1] as String, music == ReelMusic.none ? 1.25 : 1.0, pack);
+  final custom = a['custom'] as Uint8List?;
+  final level = (a['level'] as num).toDouble();
+  if (custom != null) {
+    s.mixCustom(custom);
+  } else if (music != ReelMusic.none) {
+    s.song(music, a['drop'] as double);
+  }
+  final base = (custom != null || music == ReelMusic.none) ? 1.25 : 1.0;
+  if (level > 0.01) {
+    for (final e in (a['sfx'] as List)) {
+      final l = e as List;
+      s.effect((l[0] as num).toDouble(), l[1] as String, base * level, pack);
+    }
   }
   return s.master();
 }
@@ -768,6 +781,15 @@ class _Synth {
     }
   }
 
+  /// Adds the user's own song (16-bit mono little-endian PCM) to the mix.
+  void mixCustom(Uint8List pcm) {
+    final bd = ByteData.sublistView(pcm);
+    final count = math.min(n, pcm.length ~/ 2);
+    for (var i = 0; i < count; i++) {
+      b[i] += bd.getInt16(i * 2, Endian.little) / 32768.0 * 0.9;
+    }
+  }
+
   // ------------------------------------------------------------------ master
   Uint8List master() {
     var peak = 0.0;
@@ -786,4 +808,58 @@ class _Synth {
     }
     return out.buffer.asUint8List();
   }
+}
+
+/// Estimates the tempo (beats per minute, 70..180) of 16-bit mono 44.1 kHz PCM from its loudness pulses.
+Future<double> estimateTempo(Uint8List pcm) => compute(_tempoEntry, pcm);
+
+double _tempoEntry(Uint8List pcm) {
+  final n = pcm.length ~/ 2;
+  const hop = 441; // 10 ms
+  final frames = n ~/ hop;
+  if (frames < 600) return 120;
+  final bd = ByteData.sublistView(pcm);
+  final env = List<double>.filled(frames, 0);
+  for (var f = 0; f < frames; f++) {
+    var sum = 0.0;
+    for (var i = 0; i < hop; i++) {
+      final v = bd.getInt16((f * hop + i) * 2, Endian.little) / 32768.0;
+      sum += v * v;
+    }
+    env[f] = math.sqrt(sum / hop);
+  }
+  final flux = List<double>.filled(frames, 0);
+  for (var f = 1; f < frames; f++) {
+    flux[f] = math.max(0.0, env[f] - env[f - 1]);
+  }
+  var mean = 0.0;
+  for (final v in flux) {
+    mean += v;
+  }
+  mean /= frames;
+  for (var f = 0; f < frames; f++) {
+    flux[f] = math.max(0.0, flux[f] - mean);
+  }
+  var best = 120.0, bestScore = -1.0;
+  for (var bpm = 70.0; bpm <= 180.0; bpm += 0.5) {
+    final lag = 6000 / bpm; // beat length in 10 ms frames
+    var score = 0.0;
+    for (var m = 1; m <= 4; m++) {
+      final l = (lag * m).round();
+      if (l >= frames) break;
+      var acc = 0.0;
+      for (var f = 0; f + l < frames; f++) {
+        acc += flux[f] * flux[f + l];
+      }
+      score += acc / (frames - l);
+    }
+    // gentle preference for the usual 85..150 range, so 70 is not picked for a 140 song
+    final w = (bpm >= 85 && bpm <= 150) ? 1.0 : 0.82;
+    score *= w;
+    if (score > bestScore) {
+      bestScore = score;
+      best = bpm;
+    }
+  }
+  return best.roundToDouble();
 }

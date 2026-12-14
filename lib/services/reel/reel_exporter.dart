@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 import 'package:path_provider/path_provider.dart';
 import 'music_synth.dart';
 import 'reel_assets.dart';
+import 'reel_device.dart';
 import 'reel_models.dart';
 import 'reel_painter.dart';
 import 'reel_timeline.dart';
@@ -54,7 +55,12 @@ class ReelExporter {
 
     try {
       progress(0, 'Making the music...');
-      final pcm = await MusicSynth.render(o.music, total, tl.movesStart, tl.sfx, o.sfx);
+      Uint8List? custom;
+      if (o.customMusicPath != null) {
+        progress(0, 'Reading your music...');
+        custom = await ReelDevice.decodeAudio(o.customMusicPath!, o.customMusicStart, total);
+      }
+      final pcm = await MusicSynth.render(o.music, total, tl.movesStart, tl.sfx, o.sfx, custom, o.sfxLevel);
 
       progress(0.02, 'Starting the encoder...');
       final bitrate = width >= 1000 ? 9000000 : 5000000;

@@ -8,21 +8,24 @@ import 'realtime_service.dart';
 /// Snapshot of a live game stored at `games/{id}` in the Realtime Database.
 class OnlineGame {
   final String id, creator, white, status, turn;
-  final String? black, result, reason, drawOfferBy, tid, flagReason, flagBy, decidedBy, rematchOf, rematchTo;
-  final int minutes, incMs, n, wMs, bMs, lastMoveAt, createdAt;
+  final String? black, result, reason, drawOfferBy, tid, flagReason, flagBy, decidedBy, rematchOf, rematchTo, resumeBy;
+  final int minutes, incMs, n, wMs, bMs, lastMoveAt, createdAt, resumes;
   final List<String> moves;
   const OnlineGame({
     required this.id, required this.creator, required this.white, required this.status, required this.turn,
     required this.minutes, required this.incMs, required this.n, required this.wMs, required this.bMs,
     required this.lastMoveAt, required this.moves,
     this.black, this.result, this.reason, this.drawOfferBy, this.tid, this.flagReason, this.flagBy,
-    this.decidedBy, this.rematchOf, this.rematchTo, this.createdAt = 0,
+    this.decidedBy, this.rematchOf, this.rematchTo, this.createdAt = 0, this.resumeBy, this.resumes = 0,
   });
 
   bool get waiting => status == 'waiting';
   bool get active => status == 'active';
   bool get finished => status == 'finished';
   bool get over => status == 'finished' || status == 'cancelled' || status == 'aborted';
+  /// Ended on the clock: the only kind of finished game that can be continued with the opponent's consent.
+  bool get endedOnTime => finished && reason == 'timeout';
+  bool get canBeResumed => endedOnTime && resumes < 3;
   bool isPlayer(String uid) => white == uid || black == uid;
   String? opponentOf(String uid) => white == uid ? black : (black == uid ? white : null);
 
@@ -34,6 +37,7 @@ class OnlineGame {
     String? str(String k) => m[k] is String ? m[k] as String : null;
     final mv = (str('moves') ?? '').trim();
     final flag = m['flag'] is Map ? Map<String, dynamic>.from(m['flag'] as Map) : null;
+    final resume = m['resume'] is Map ? Map<String, dynamic>.from(m['resume'] as Map) : null;
     return OnlineGame(
       id: s.key ?? '',
       creator: str('creator') ?? '',
@@ -58,6 +62,8 @@ class OnlineGame {
       rematchOf: str('rematchOf'),
       rematchTo: str('rematchTo'),
       createdAt: i('createdAt'),
+      resumeBy: resume == null ? null : '${resume['by'] ?? ''}',
+      resumes: i('resumes'),
     );
   }
 }
@@ -335,6 +341,78 @@ class GameService {
   /// Marks the game as disputed (e.g. the opponent played an illegal move). Disputed games are not rated.
   Future<void> flag(String id, String reason) =>
       _g(id).child('flag').set({'by': uid, 'reason': reason.length > 200 ? reason.substring(0, 200) : reason});
+
+  // ------------------------------------------------------------------ rejoin + continue after a timeout
+  /// Remembers this game for both players (`userGames/{uid}/{game}`), so each of them can find it again after leaving.
+  Future<void> indexGame(OnlineGame g) async {
+    if (g.waiting || g.black == null || !g.isPlayer(uid)) return;
+    for (final p in [g.white, g.black!]) {
+      try {
+        await db.ref('userGames/$p/${g.id}').set({'at': ServerValue.timestamp});
+      } catch (_) {}
+    }
+  }
+
+  /// Games of the signed-in player that are still going, or ended on time and can be continued. Newest first; your turn first.
+  Future<List<OnlineGame>> myGames() async {
+    final me = uid;
+    final snap = await db.ref('userGames/$me').orderByChild('at').limitToLast(30).get();
+    final ids = [for (final c in snap.children) if (c.key != null) c.key!];
+    final games = await Future.wait(ids.map((id) async {
+      try {
+        return await fetch(id);
+      } catch (_) {
+        return null;
+      }
+    }));
+    final out = <OnlineGame>[];
+    final week = DateTime.now().millisecondsSinceEpoch - 7 * 24 * 3600 * 1000;
+    for (var i = 0; i < ids.length; i++) {
+      final g = games[i];
+      final keep = g != null && g.isPlayer(me) && (g.active || (g.endedOnTime && g.lastMoveAt > week));
+      if (keep) {
+        out.add(g);
+      } else if (g == null || g.over) {
+        db.ref('userGames/$me/${ids[i]}').remove().catchError((_) {});
+      }
+    }
+    int rank(OnlineGame g) {
+      if (g.endedOnTime) return g.resumeBy != null && g.resumeBy != me ? 0 : 3;
+      final mine = (g.turn == 'w') == (g.white == me);
+      return mine ? 1 : 2;
+    }
+    out.sort((a, b) {
+      final r = rank(a).compareTo(rank(b));
+      return r != 0 ? r : b.lastMoveAt.compareTo(a.lastMoveAt);
+    });
+    return out;
+  }
+
+  /// Games being looked at right now (no "your move" notification for them).
+  static final Set<String> viewing = <String>{};
+
+  Future<void> requestResume(OnlineGame g) => _g(g.id).update({'resume': {'by': uid, 'at': ServerValue.timestamp}});
+
+  /// Withdraws your request, or declines the opponent's.
+  Future<void> clearResume(OnlineGame g) => _g(g.id).update({'resume': null});
+
+  /// The opponent agreed: the game goes on from the same position. Both clocks get at least half of the starting time back.
+  Future<void> acceptResume(OnlineGame g) {
+    final base = g.minutes * 60000;
+    final half = base ~/ 2;
+    int restore(int ms) => ms >= half ? ms : half;
+    return _g(g.id).update({
+      'status': 'active',
+      'result': null,
+      'reason': null,
+      'resume': null,
+      'drawOfferBy': null,
+      'wMs': restore(g.wMs),
+      'bMs': restore(g.bMs),
+      'lastMoveAt': ServerValue.timestamp,
+      'resumes': g.resumes + 1,
+    });
+  }
 
   // ------------------------------------------------------------------ admin (rules allow only the admin account)
   /// Newest finished games of every kind (tournament, quick match, rooms, challenges). Admin only.

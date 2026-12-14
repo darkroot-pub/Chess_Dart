@@ -72,6 +72,8 @@ class _OnlineGameScreenState extends State<OnlineGameScreen> {
     ));
   }
   bool _finishedSeen = false, _sawLive = false, _recorded = false, _cleaned = false, _flagged = false, _resultShown = false;
+  bool _indexed = false, _reportedAfterResume = false;
+  int _seenResumes = 0;
   int _serverN = -1, _verifiedN = -1;
   DateTime _lastTimeoutTry = DateTime.fromMillisecondsSinceEpoch(0);
   String? _ratingText, _disputeText;
@@ -174,6 +176,7 @@ class _OnlineGameScreenState extends State<OnlineGameScreen> {
   @override
   void initState() {
     super.initState();
+    GameService.viewing.add(gid);
     _subscribe();
     _connSub = rt.connection.listen((c) { if (mounted) setState(() => connected = c); }, onError: (_) {});
     _tick = Timer.periodic(const Duration(milliseconds: 500), (_) { if (mounted) { setState(() {}); _checkTimeout(); } });
@@ -196,6 +199,7 @@ class _OnlineGameScreenState extends State<OnlineGameScreen> {
 
   @override
   void dispose() {
+    GameService.viewing.remove(gid);
     _tick?.cancel();
     _waitTimer?.cancel();
     _sub?.cancel();
@@ -257,6 +261,19 @@ class _OnlineGameScreenState extends State<OnlineGameScreen> {
       _finishedSeen = true;
       AudioService.instance.play('end');
     }
+    if (g.isPlayer(uid) && !g.waiting && !_indexed) {
+      _indexed = true;
+      gs.indexGame(g); // so the game shows up under "Your games" for rejoining
+    }
+    if (g.active && g.resumes != _seenResumes) {
+      // the game was continued after a timeout: let it be timed, finished and reported again
+      _seenResumes = g.resumes;
+      _recorded = false;
+      _finishedSeen = false;
+      _flagged = false;
+      _resultShown = false;
+      _reportedAfterResume = false;
+    }
     _loadProfiles(g);
     _maybeRecord(g);
   }
@@ -307,6 +324,15 @@ class _OnlineGameScreenState extends State<OnlineGameScreen> {
 
   /// Once per finished game: history entry, rating (casual games excluded), and the tournament result.
   void _maybeRecord(OnlineGame g) {
+    if (g.resumes > 0) {
+      // a game continued after a timeout was already recorded and rated once: only its tournament result counts again
+      if (g.finished && g.result != null && g.isPlayer(uid) && !_reportedAfterResume) {
+        _reportedAfterResume = true;
+        _ratingText = 'Continued game: no extra rating change';
+        if (g.tid != null && !_disputed) TournamentService.instance.reportFromGame(g).catchError((_) {});
+      }
+      return;
+    }
     if (_recorded || !g.finished || g.result == null || !g.isPlayer(uid) || g.moves.isEmpty) return;
     final wp = profs[g.white], bp = profs[g.black ?? ''];
     if (wp == null || bp == null || wp.isEmpty || bp.isEmpty) return; // profiles still loading
@@ -548,6 +574,62 @@ class _OnlineGameScreenState extends State<OnlineGameScreen> {
     );
   }
 
+  /// A game that ended on the clock can be played on if the opponent agrees.
+  Widget _resumeBox(OnlineGame g) {
+    final oppName = '${profs[opponentId ?? '']?['username'] ?? 'your opponent'}';
+    Widget frame(List<Widget> kids) => Container(
+          width: double.infinity,
+          margin: const EdgeInsets.only(top: 12),
+          padding: const EdgeInsets.all(12),
+          decoration: BoxDecoration(color: C.primary.withAlpha(18), borderRadius: BorderRadius.circular(14), border: Border.all(color: C.primary.withAlpha(70))),
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: kids),
+        );
+    Future<void> guarded(Future<void> Function() f) => _act(() async {
+          final why = await TournamentService.instance.resumeBlocker(g);
+          if (why != null) throw why;
+          await f();
+        });
+    if (g.resumeBy == null) {
+      if (!g.canBeResumed) {
+        return const Padding(padding: EdgeInsets.only(top: 10), child: Text('This game was already continued 3 times.', style: TextStyle(color: C.text2)));
+      }
+      return frame([
+        const Text('The time ran out. Want to play this game to the end?', style: TextStyle(fontWeight: FontWeight.w700)),
+        const SizedBox(height: 4),
+        Text('$oppName gets a request. If they accept, the game goes on from this exact position and both clocks get at least half of the starting time back.', style: const TextStyle(color: C.text2, fontSize: 12.5)),
+        const SizedBox(height: 8),
+        FilledButton.icon(onPressed: busy ? null : () => guarded(() => gs.requestResume(g)), icon: const Icon(Icons.restart_alt), label: Text('Ask $oppName to continue')),
+      ]);
+    }
+    if (g.resumeBy == uid) {
+      return frame([
+        Text('Waiting for $oppName to accept…', style: const TextStyle(fontWeight: FontWeight.w700)),
+        const SizedBox(height: 4),
+        const Text('They see the request when they open the game or the Online tab.', style: TextStyle(color: C.text2, fontSize: 12.5)),
+        TextButton(onPressed: busy ? null : () => _act(() => gs.clearResume(g)), child: const Text('Cancel the request')),
+      ]);
+    }
+    return frame([
+      Text('$oppName asks to continue this game', style: const TextStyle(fontWeight: FontWeight.w800)),
+      const SizedBox(height: 4),
+      const Text('It goes on from this position. Both clocks get at least half of the starting time back, and the result of the timeout is cancelled.', style: TextStyle(color: C.text2, fontSize: 12.5)),
+      const SizedBox(height: 8),
+      Row(children: [
+        Expanded(child: OutlinedButton(onPressed: busy ? null : () => _act(() => gs.clearResume(g)), child: const Text('Decline'))),
+        const SizedBox(width: 10),
+        Expanded(
+          child: FilledButton(
+            onPressed: busy ? null : () => guarded(() async {
+                  await gs.acceptResume(g);
+                  await TournamentService.instance.clearResultAfterResume(g);
+                }),
+            child: const Text('Accept'),
+          ),
+        ),
+      ]),
+    ]);
+  }
+
   Widget _resultCard() => Container(
         width: double.infinity,
         decoration: cardDeco(),
@@ -558,6 +640,7 @@ class _OnlineGameScreenState extends State<OnlineGameScreen> {
           Text('${game!.result ?? ''} · ${GameService.reasonText(game!.reason)}', style: const TextStyle(color: C.text2)),
           if (_ratingText != null) Padding(padding: const EdgeInsets.only(top: 6), child: Text(_ratingText!, style: const TextStyle(fontWeight: FontWeight.w700), textAlign: TextAlign.center)),
           if (_disputed) Padding(padding: const EdgeInsets.only(top: 6), child: Text(_disputeText ?? 'Disputed: not rated.', style: const TextStyle(color: C.error), textAlign: TextAlign.center)),
+          if (game!.endedOnTime && game!.isPlayer(uid)) _resumeBox(game!),
           const SizedBox(height: 12),
           Row(children: [
             Expanded(child: OutlinedButton(onPressed: () => Navigator.of(context).pop(), child: const Text('Back'))),
@@ -612,7 +695,14 @@ class _OnlineGameScreenState extends State<OnlineGameScreen> {
     final statusLine = error ??
         notice ??
         (_disputed ? 'Disputed game' : drawSent ? 'Draw offer sent' : finished ? '${gm.result ?? gm.status} · ${GameService.reasonText(gm.reason)}' : !connected ? 'Reconnecting…' : waiting ? '' : spectator ? (g.turn == kWhite ? 'White to move' : 'Black to move') : (g.turn == myColor ? 'Your move' : "Opponent's move"));
-    return Scaffold(
+    final messenger = ScaffoldMessenger.of(context);
+    return PopScope(
+      onPopInvokedWithResult: (didPop, _) {
+        if (didPop && gm.active && gm.isPlayer(uid)) {
+          messenger.showSnackBar(const SnackBar(duration: Duration(seconds: 5), content: Text('The game goes on and your clock keeps running. Come back any time from Online › Your games.')));
+        }
+      },
+      child: Scaffold(
       appBar: AppBar(
         title: Text(waiting ? 'Waiting for opponent' : (spectator ? 'Watching' : (gm.tid != null ? 'Tournament game' : 'Online Game'))),
         actions: [
@@ -728,6 +818,7 @@ class _OnlineGameScreenState extends State<OnlineGameScreen> {
             const SizedBox(height: 8),
           ]),
         ),
+      ),
       ),
     );
   }

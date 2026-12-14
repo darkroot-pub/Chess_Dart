@@ -1,3 +1,4 @@
+import '../../widgets/cards/my_games_section.dart';
 import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -154,6 +155,7 @@ class _OnlineHubScreenState extends State<OnlineHubScreen> {
   Widget _lobby() => RefreshIndicator(
         onRefresh: _refresh,
         child: ListView(padding: const EdgeInsets.all(16), children: [
+          const MyGamesSection(),
           if (error != null) Padding(padding: const EdgeInsets.only(bottom: 8), child: Text(error!, style: const TextStyle(color: C.error))),
           const Text('Time control', style: TextStyle(fontWeight: FontWeight.w700)),
           const SizedBox(height: 6),

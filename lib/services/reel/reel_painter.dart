@@ -222,8 +222,7 @@ class ReelPainter extends CustomPainter {
     // engine eval bar (when Game Review data is available)
     final evs = tl.evals;
     if (o.evalBar && evs != null && appear > 0) {
-      final cp = k < 0 ? evs[0] : (k >= n ? evs[n] : evs[k] + (evs[k + 1] - evs[k]) * _inOut(slideP));
-      _evalBar(canvas, cp.toDouble(), appear);
+      _evalBar(canvas, _evalNow(evs, k, m, local, n), appear);
     }
 
     // bottom information
@@ -745,6 +744,15 @@ class ReelPainter extends CustomPainter {
     }
   }
 
+  /// Evaluation shown on the bar: it glides from the previous position's value to the new one over the whole move slot
+  /// (easing out), so the bar rises and falls smoothly instead of jumping.
+  double _evalNow(List<int> ev, int k, ReelMove? m, double local, int n) {
+    if (k < 0) return ev[0].toDouble();
+    if (k >= n || m == null) return ev[n].toDouble();
+    final f = _outCubic(local / math.max(0.25, m.dur));
+    return ev[k] + (ev[k + 1] - ev[k]) * f;
+  }
+
   // ------------------------------------------------------------------ image helpers
   void _cover(Canvas c, ui.Image? img, {double alpha = 1, double zoom = 1, Offset pan = Offset.zero, ColorFilter? filter, BlendMode mode = BlendMode.srcOver}) {
     if (img == null || alpha <= 0.003) return;
@@ -828,7 +836,7 @@ class ReelPainter extends CustomPainter {
     final T0 = tl.introLen;
     final out = 1 - _inOut((t - (T0 - 0.7)) / 0.6);
     if (out <= 0) return;
-    final grade = _sceneGrade;
+    final ColorFilter? grade = assets.customScenes ? null : _sceneGrade;
     c.drawRect(const Rect.fromLTWH(0, 0, W, H), Paint()..color = _a(Colors.black, out));
     double vis(double a, double b) => math.min(_c01((t - a) / 0.6), 1 - _c01((t - (b - 0.6)) / 0.6)).toDouble();
     final aA = vis(-0.6, 0.44 * T0), aB = vis(0.34 * T0, 0.72 * T0), aC = vis(0.62 * T0, T0 + 0.5);
@@ -1134,10 +1142,10 @@ class ReelPainter extends CustomPainter {
     // ---- eval bar
     final evs = tl.evals;
     if (o.evalBar && evs != null && appear > 0) {
-      final cp = k < 0 ? evs[0] : (k >= n ? evs[n] : evs[k] + (evs[k + 1] - evs[k]) * _inOut(slideP));
+      final cp = _evalNow(evs, k, m, local, n);
       c.save();
       c.saveLayer(null, Paint()..color = _a(Colors.white, appear));
-      _rEvalBar(c, cp.toDouble());
+      _rEvalBar(c, cp);
       c.restore();
       c.restore();
     }

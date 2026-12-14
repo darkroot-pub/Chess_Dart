@@ -197,6 +197,13 @@ service cloud.firestore {
               && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['result', 'reportedBy'])
               && request.resource.data.result in ['1-0', '0-1', '1/2-1/2']
               && request.resource.data.reportedBy == request.auth.uid)
+          // a player clears the recorded result of their own game, because the game is being continued after a timeout
+          // (the host's sync puts it back if the game did not really restart)
+          || ((request.auth.uid == resource.data.white || request.auth.uid == resource.data.black)
+              && resource.data.result != null
+              && get(tournamentPath(tid)).data.status == 'running'
+              && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['result', 'reportedBy', 'disputed'])
+              && request.resource.data.result == null)
           // a player disputes a recorded result
           || ((request.auth.uid == resource.data.white || request.auth.uid == resource.data.black)
               && resource.data.result != null

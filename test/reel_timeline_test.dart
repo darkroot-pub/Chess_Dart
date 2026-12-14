@@ -66,4 +66,24 @@ void main() {
     expect(kReelTemplates.first.id, 'review');
     expect(ReelOptions.forTemplate(kReelTemplates.first).template.introSeconds, 6.0);
   });
+
+  test('even pace gives every move the same time, however long the game', () {
+    final long = <String>[];
+    for (var i = 0; i < 40; i++) {
+      long.addAll(['g1f3', 'g8f6', 'f3g1', 'f6g8']);
+    }
+    final o = ReelOptions.forTemplate(kReelTemplates.first); // even is the default
+    expect(o.pace, ReelPace.even);
+    final tl = ReelTimeline.build(ReelSource(white: 'A', black: 'B', ucis: long), o);
+    expect(tl.moves.map((m) => m.dur.toStringAsFixed(4)).toSet().length, 1);
+  });
+
+  test('the tempo of a chosen song drives the move timing', () {
+    final o = ReelOptions.forTemplate(kReelTemplates.first)
+      ..customMusicPath = '/x/song.mp3'
+      ..customBpm = 100;
+    final tl = ReelTimeline.build(src, o);
+    expect(tl.bpm, 100);
+    expect(tl.beat, closeTo(0.6, 1e-9));
+  });
 }

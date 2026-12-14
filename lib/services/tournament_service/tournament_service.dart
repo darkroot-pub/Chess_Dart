@@ -523,4 +523,25 @@ class TournamentService {
       if (t.finished) await recalcWinner(t);
     }
   }
+
+  /// Why a tournament game that ended on time cannot be continued (null = it can).
+  Future<String?> resumeBlocker(OnlineGame g) async {
+    final tid = g.tid;
+    if (tid == null) return null;
+    final t = await find(tid);
+    if (t == null || !t.running) return 'The tournament is not running any more. Ask the host to replay this game.';
+    final p = await pairingOfGame(tid, g.id);
+    if (p == null) return 'This game was already replaced by a rematch.';
+    if (t.format == TFormat.knockout && p.round != t.currentRound) return 'The next round was already drawn from this result. Ask the host.';
+    return null;
+  }
+
+  /// After a timeout game restarts: its tournament result is cleared again, so the final result of the continued game counts.
+  Future<void> clearResultAfterResume(OnlineGame g) async {
+    final tid = g.tid;
+    if (tid == null) return;
+    final p = await pairingOfGame(tid, g.id);
+    if (p == null || p.result == null) return;
+    await _col.doc(tid).collection('pairings').doc(p.id).update({'result': null, 'reportedBy': null, 'disputed': false});
+  }
 }

@@ -14,6 +14,7 @@ import '../screens/multiplayer/online_game_screen.dart';
 import '../screens/tournament/tournament_detail_screen.dart';
 import '../screens/tournament/tournaments_screen.dart';
 import '../services/multiplayer_service/ai_game_sync.dart';
+import '../services/multiplayer_service/game_watcher.dart';
 import '../services/notification_service.dart';
 import '../providers/app_state.dart';
 import '../services/tournament_service/tournament_watcher.dart';
@@ -54,6 +55,7 @@ class _MainShellState extends State<MainShell> {
     ns.onTap = _openPayload;
     await ns.init();
     await TournamentWatcher.instance.start();
+    await GameWatcher.instance.start();
     if (mounted) AiGameSync.instance.syncPending(List.of(context.read<AppState>().history));
     final launch = await ns.launchPayload();
     if (launch != null) _openPayload(launch);

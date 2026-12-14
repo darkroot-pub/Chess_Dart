@@ -1,3 +1,4 @@
+import 'dart:math' as math;
 import '../chess_service/chess_game.dart';
 import 'reel_models.dart';
 
@@ -59,35 +60,43 @@ class ReelTimeline {
       boards.add(List<int>.of(g.board));
     }
 
-    final bpm = o.music.bpm;
+    final bpm = o.bpm;
     final beat = 60 / bpm;
     final n = raw.length;
     // Length of every move slot in beats.
     final w = List<double>.filled(n, o.pace == ReelPace.fast ? 0.5 : 1.0);
-    if (o.pace == ReelPace.dramatic) {
-      for (var i = n - 4; i < n; i++) {
-        if (i >= 0) w[i] = 2;
-      }
-      if (n > 0) w[n - 1] = 3;
-    }
-    final keep = o.maxMoveSeconds <= 14 ? 20 : 44; // long games: the opening flashes by, the last moves play normally
-    for (var i = 0; i < n - keep; i++) {
-      w[i] = 0.25;
-    }
-    const steps = [0.25, 0.5, 1.0, 2.0, 3.0];
-    double sum() => w.fold(0.0, (a, b) => a + b) * beat;
-    var guard = 0;
-    while (sum() > o.maxMoveSeconds && guard++ < 4000) {
-      var idx = -1;
+    if (o.pace == ReelPace.even) {
+      // every move gets the same, comfortably readable time (about 0.8 s, a whole number of beats), however long the game is
+      final beats = math.max(1, (0.8 / beat).round()).toDouble();
       for (var i = 0; i < n; i++) {
-        if (w[i] > 0.25) { idx = i; break; }
+        w[i] = beats;
       }
-      if (idx < 0) break;
-      final at = steps.indexOf(w[idx]);
-      w[idx] = at > 0 ? steps[at - 1] : 0.25;
+    } else {
+      if (o.pace == ReelPace.dramatic) {
+        for (var i = n - 4; i < n; i++) {
+          if (i >= 0) w[i] = 2;
+        }
+        if (n > 0) w[n - 1] = 3;
+      }
+      final keep = o.maxMoveSeconds <= 14 ? 20 : 44; // long games: the opening flashes by, the last moves play normally
+      for (var i = 0; i < n - keep; i++) {
+        w[i] = 0.25;
+      }
+      const steps = [0.25, 0.5, 1.0, 2.0, 3.0];
+      double sum() => w.fold(0.0, (a, b) => a + b) * beat;
+      var guard = 0;
+      while (sum() > o.maxMoveSeconds && guard++ < 4000) {
+        var idx = -1;
+        for (var i = 0; i < n; i++) {
+          if (w[i] > 0.25) { idx = i; break; }
+        }
+        if (idx < 0) break;
+        final at = steps.indexOf(w[idx]);
+        w[idx] = at > 0 ? steps[at - 1] : 0.25;
+      }
     }
 
-    final intro = o.template.introSeconds;
+    final intro = o.cinematicIntro ? 6.0 : 3.0;
     final movesStart = (intro / (beat * 2)).ceil() * beat * 2; // lands on a 2-beat boundary, where the music drops
     final classes = s.hasAnalysis ? s.classes : null;
     var t = movesStart;
