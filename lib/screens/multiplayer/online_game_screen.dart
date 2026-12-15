@@ -278,18 +278,32 @@ class _OnlineGameScreenState extends State<OnlineGameScreen> {
     _maybeRecord(g);
   }
 
+  final Map<String, int> _profTries = {};
+
   Future<void> _loadProfiles(OnlineGame g) async {
     for (final id in [g.white, g.black ?? '']) {
       if (id.isEmpty || profs.containsKey(id)) continue;
       profs[id] = {}; // reserve: avoid duplicate fetches
       try {
         final p = await fb.profile(id);
-        if (p != null && mounted) {
-          setState(() => profs[id] = p);
-          if (game != null) _maybeRecord(game!);
-        }
+        if (!mounted) return;
+        // a missing profile must not block saving the game forever: use a default name instead
+        setState(() => profs[id] = p ?? {'username': id == g.white ? 'White' : 'Black'});
+        if (game != null) _maybeRecord(game!);
       } catch (_) {
         profs.remove(id);
+        // retry a few times (offline / slow network), then save the game with default names
+        final n = _profTries[id] = (_profTries[id] ?? 0) + 1;
+        if (n >= 3) {
+          if (mounted) {
+            setState(() => profs[id] = {'username': id == g.white ? 'White' : 'Black'});
+            if (game != null) _maybeRecord(game!);
+          }
+        } else {
+          Future<void>.delayed(const Duration(seconds: 3), () {
+            if (mounted && game != null) _loadProfiles(game!);
+          });
+        }
       }
     }
   }
@@ -353,8 +367,10 @@ class _OnlineGameScreenState extends State<OnlineGameScreen> {
       opponentRating: rated ? ((opp['rating'] as num?)?.toInt() ?? 1200) : null,
     );
     if (rated) {
-      final d = app.stats.rating - before;
-      _ratingText = 'Rating $before → ${app.stats.rating} (${d >= 0 ? '+' : ''}$d)';
+      // the record may already have been stored (and rated) by the background recorder: use its own rating change
+      final d = _rec!.ratingDelta;
+      final b = app.stats.rating - d;
+      _ratingText = 'Rating $b → ${app.stats.rating} (${d >= 0 ? '+' : ''}$d)';
     } else if (g.tid != null) {
       _ratingText = 'Tournament game: casual, no rating change';
     }

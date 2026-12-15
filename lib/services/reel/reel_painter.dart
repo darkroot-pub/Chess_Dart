@@ -130,17 +130,42 @@ class ReelPainter extends CustomPainter {
     return Rect.fromLTWH(bx + col * sq, by + row * sq, sq, sq);
   }
 
+  static bool _singleWeight(String f) => f == 'Anton' || f == 'ArchivoBlack' || f == 'AnonymousPro';
+  static FontWeight _weightFor(String family, FontWeight w) => _singleWeight(family) ? FontWeight.w400 : w;
+  static final Map<String, double> _wCache = {};
+
+  /// Width of [s] on one line, cached (the same labels are measured on every frame).
+  static double _natW(String s, String family, double size, FontWeight w, double ls) {
+    final key = '$family|$size|${w.index}|$ls|$s';
+    final hit = _wCache[key];
+    if (hit != null) return hit;
+    final tp = TextPainter(text: TextSpan(text: s, style: TextStyle(fontFamily: family, fontSize: size, fontWeight: w, letterSpacing: ls, height: 1.0)), textDirection: TextDirection.ltr, maxLines: 1)..layout();
+    if (_wCache.length > 900) _wCache.clear();
+    return _wCache[key] = tp.width;
+  }
+
   void _text(Canvas c, String s, Offset p,
       {double size = 40, Color? color, FontWeight w = FontWeight.w800, double ls = 0, double maxW = 980, double ax = 0, double ay = 0, double alpha = 1, double scale = 1, List<Shadow>? shadows, String? font}) {
     if (alpha <= 0.003 || s.isEmpty) return;
     final family = font ?? (size >= 44 ? _titleFont : T.uiFont);
-    final single = family == 'Anton' || family == 'ArchivoBlack' || family == 'AnonymousPro';
+    final weight = _weightFor(family, w);
+    // While a pop-up animation is bigger than 1 the text grows, so leave room for it.
+    final limit = scale > 1 ? maxW / scale : maxW;
+    var fs = size;
+    final nat = _natW(s, family, size, weight, ls);
+    if (nat > limit && nat > 0) {
+      // shrink the letters to fit (letter spacing does not shrink); the ellipsis below is only a last resort
+      final spacing = ls * s.length;
+      final glyphs = nat - spacing;
+      final room = limit - spacing;
+      fs = (glyphs > 0 && room > 0) ? size * math.max(0.5, math.min(1.0, room / glyphs)) : size * 0.5;
+    }
     final tp = TextPainter(
-      text: TextSpan(text: s, style: TextStyle(fontFamily: family, fontSize: size, color: _a(color ?? _fg, alpha), fontWeight: single ? FontWeight.w400 : w, letterSpacing: ls, height: 1.0, shadows: shadows)),
+      text: TextSpan(text: s, style: TextStyle(fontFamily: family, fontSize: fs, color: _a(color ?? _fg, alpha), fontWeight: weight, letterSpacing: ls, height: 1.0, shadows: shadows)),
       textDirection: TextDirection.ltr,
       maxLines: 1,
       ellipsis: '…',
-    )..layout(maxWidth: maxW);
+    )..layout(maxWidth: limit);
     c.save();
     c.translate(p.dx, p.dy);
     if (scale != 1) c.scale(scale);
@@ -402,8 +427,8 @@ class ReelPainter extends CustomPainter {
       ..color = _a(_acc, 0.9 * appear)
       ..style = PaintingStyle.stroke
       ..strokeWidth = 4);
-    _text(c, name.isEmpty ? '?' : name.substring(0, 1), av, size: 56, color: color == kWhite ? const Color(0xFF111111) : Colors.white, ax: 0, ay: 0, alpha: appear);
-    _text(c, name, Offset(r.left + 160, cy - 34), size: 54, ls: 1, maxW: 430, alpha: appear, ax: -1, ay: -1, w: FontWeight.w900);
+    _text(c, name.isEmpty ? '?' : String.fromCharCode(name.runes.first), av, size: 56, color: color == kWhite ? const Color(0xFF111111) : Colors.white, ax: 0, ay: 0, alpha: appear);
+    _text(c, name, Offset(r.left + 160, cy - 34), size: 54, ls: 1, maxW: 380, alpha: appear, ax: -1, ay: -1, w: FontWeight.w900);
     _text(c, rating != null ? 'RATING $rating' : (color == kWhite ? 'WHITE' : 'BLACK'), Offset(r.left + 162, cy + 28), size: 30, ls: 2, alpha: appear * 0.65, ax: -1, ay: -1);
 
     if (!o.showCaptured) return;
@@ -456,7 +481,7 @@ class ReelPainter extends CustomPainter {
     for (var i = 0; i < 8; i++) {
       final file = o.flipped ? 7 - i : i;
       final rank = o.flipped ? i : 7 - i;
-      _text(c, String.fromCharCode(97 + file), Offset(bx + i * sq + sq - 8, by + bs - 6), size: 20, w: FontWeight.w700, alpha: 0.55, ax: 1, ay: 1, color: (i + 7).isOdd ? T.boardDark : T.boardLight);
+      _text(c, String.fromCharCode(97 + file), Offset(bx + i * sq + sq - 8, by + bs - 6), size: 20, w: FontWeight.w700, alpha: 0.55, ax: 1, ay: 1, color: i.isOdd ? T.boardDark : T.boardLight);
       _text(c, '${rank + 1}', Offset(bx + 8, by + i * sq + 6), size: 20, w: FontWeight.w700, alpha: 0.55, ax: -1, ay: -1, color: i.isEven ? T.boardDark : T.boardLight);
     }
     c.restore();
@@ -558,7 +583,7 @@ class ReelPainter extends CustomPainter {
     final label = big ? 'M' : (cp.abs() / 100).toStringAsFixed(1);
     final whiteAhead = cp >= 0;
     final atTop = o.flipped ? whiteAhead : !whiteAhead;
-    _text(c, label, Offset(x + w / 2, atTop ? by + 18 : by + bs - 18), size: 17, w: FontWeight.w900, color: whiteAhead ? const Color(0xFF222222) : const Color(0xFFEEEEEE), ax: 0, ay: 0, alpha: appear);
+    _text(c, label, Offset(x + w / 2, atTop ? by + 18 : by + bs - 18), size: 17, w: FontWeight.w900, color: whiteAhead ? const Color(0xFF222222) : const Color(0xFFEEEEEE), ax: 0, ay: 0, alpha: appear, maxW: w);
   }
 
   void _badgeAt(Canvas c, ReelMove lm, double since) {
@@ -572,12 +597,9 @@ class ReelPainter extends CustomPainter {
     _text(c, b.$2, ctr, size: 26 * pop, w: FontWeight.w900, color: Colors.white, ax: 0, ay: 0);
   }
 
-  double _measure(String s, double size) {
-    final tp = TextPainter(text: TextSpan(text: s, style: TextStyle(fontFamily: _titleFont, fontSize: size, fontWeight: FontWeight.w400, letterSpacing: 2)), textDirection: TextDirection.ltr)..layout();
-    return tp.width;
-  }
+  double _measure(String s, double size) => _natW(s, _titleFont, size, _weightFor(_titleFont, FontWeight.w900), 2);
 
-  void _captions(Canvas c, double t) {
+  void _captions(Canvas c, double t, {double cy = 238}) {
     for (final cap in tl.captions) {
       final e = t - cap.time;
       if (e < 0 || e > cap.dur) continue;
@@ -585,35 +607,40 @@ class ReelPainter extends CustomPainter {
       final fade = e > cap.dur - 0.25 ? (cap.dur - e) / 0.25 : 1.0;
       final plate = cap.kind == 'good' ? const Color(0xFF16A34A) : (cap.kind == 'bad' ? const Color(0xFFDC2626) : const Color(0xFF111111));
       final yellow = cap.kind == 'plain';
-      const size = 50.0;
-      final tw = _measure(cap.text, size) + 70;
+      var size = 50.0;
+      var tw = _measure(cap.text, size) + 70;
+      if (tw > 960) {
+        // long text: make the letters smaller so the text and its plate both fit on the screen
+        size = math.max(26.0, size * (960 - 70) / (tw - 70));
+        tw = 960;
+      }
       c.save();
-      c.translate(W / 2, 238);
+      c.translate(W / 2, cy);
       c.scale(0.6 + 0.4 * pop);
-      final rr = RRect.fromRectAndRadius(Rect.fromCenter(center: Offset.zero, width: math.min(tw, 960), height: 82), const Radius.circular(22));
+      final rr = RRect.fromRectAndRadius(Rect.fromCenter(center: Offset.zero, width: tw, height: 82), const Radius.circular(22));
       c.drawRRect(rr, Paint()..color = _a(plate, 0.92 * fade));
       c.drawRRect(rr, Paint()
         ..color = _a(Colors.white, 0.9 * fade)
         ..style = PaintingStyle.stroke
         ..strokeWidth = 4);
       c.restore();
-      _text(c, cap.text, const Offset(W / 2, 238), size: size, ls: 2, ax: 0, ay: 0, alpha: fade, scale: 0.6 + 0.4 * pop, color: yellow ? T.accent2 : Colors.white, maxW: 900, w: FontWeight.w900);
+      _text(c, cap.text, Offset(W / 2, cy), size: size, ls: 2, ax: 0, ay: 0, alpha: fade, scale: 0.6 + 0.4 * pop, color: yellow ? T.accent2 : Colors.white, maxW: tw - 50, w: FontWeight.w900, font: _titleFont);
     }
   }
 
-  void _quiz(Canvas c, double t, int turn) {
+  void _quiz(Canvas c, double t, int turn, {double cy = 238, double boardCy = by + bs / 2}) {
     final qs = tl.quizStart, qe = tl.quizEnd;
     if (qs == null || qe == null || t < qs || t >= qe) return;
     final e = t - qs;
     final blink = 0.75 + 0.25 * math.sin(e * 9);
-    c.drawRRect(RRect.fromRectAndRadius(Rect.fromCenter(center: const Offset(W / 2, 238), width: 900, height: 96), const Radius.circular(24)), Paint()..color = _a(_acc, 0.92));
-    _text(c, 'FIND THE MOVE!', const Offset(W / 2, 224), size: 60, ls: 4, ax: 0, ay: 0, alpha: blink, color: Colors.white, w: FontWeight.w900);
-    _text(c, turn == kWhite ? 'WHITE TO MOVE' : 'BLACK TO MOVE', const Offset(W / 2, 266), size: 26, ls: 6, ax: 0, ay: 0, color: Colors.white, alpha: 0.9);
+    c.drawRRect(RRect.fromRectAndRadius(Rect.fromCenter(center: Offset(W / 2, cy), width: 900, height: 96), const Radius.circular(24)), Paint()..color = _a(_acc, 0.92));
+    _text(c, 'FIND THE MOVE!', Offset(W / 2, cy - 14), size: 60, ls: 4, ax: 0, ay: 0, alpha: blink, color: Colors.white, w: FontWeight.w900);
+    _text(c, turn == kWhite ? 'WHITE TO MOVE' : 'BLACK TO MOVE', Offset(W / 2, cy + 28), size: 26, ls: 6, ax: 0, ay: 0, color: Colors.white, alpha: 0.9);
     final left = qe - t;
     final digit = left.ceil().clamp(1, 3);
     final frac = left - left.floorToDouble();
     final pop = 0.85 + 0.35 * math.exp(-(1 - frac) * 6);
-    _text(c, '$digit', const Offset(W / 2, by + bs / 2), size: 420, ax: 0, ay: 0, alpha: 0.5, scale: pop, color: Colors.white, w: FontWeight.w900, shadows: _glow(_acc, 40));
+    _text(c, '$digit', Offset(W / 2, boardCy), size: 420, ax: 0, ay: 0, alpha: 0.5, scale: pop, color: Colors.white, w: FontWeight.w900, shadows: _glow(_acc, 40));
   }
 
   void _pieceAt(Canvas c, int piece, Offset center, double size, double alpha, {double shadowShift = 6}) {
@@ -678,20 +705,18 @@ class ReelPainter extends CustomPainter {
   }
 
   // ------------------------------------------------------------------ outro
+  String get _why => src.reason.toLowerCase();
+  bool get _byResign => _why.contains('resign');
+  bool get _byTime => _why.contains('time');
+
   String _headline() {
     if (tl.moves.isNotEmpty && tl.moves.last.mate) return 'CHECKMATE';
-    switch (src.reason) {
-      case 'resign':
-        return 'RESIGNED';
-      case 'timeout':
-        return 'TIMEOUT';
-      case 'stalemate':
-        return 'STALEMATE';
-      case 'agreement':
-        return 'DRAW AGREED';
-      case 'abandon':
-        return 'ABANDONED';
-    }
+    final w = _why;
+    if (w.contains('resign')) return 'RESIGNED';
+    if (w.contains('time')) return 'TIMEOUT';
+    if (w.contains('stalemate')) return 'STALEMATE';
+    if (w.contains('agree')) return 'DRAW AGREED';
+    if (w.contains('abandon')) return 'ABANDONED';
     if (src.result == '1/2-1/2') return 'DRAW';
     return 'FINAL RESULT';
   }
@@ -717,8 +742,8 @@ class ReelPainter extends CustomPainter {
     }
     final score = src.result == '1-0' ? '1 - 0' : (src.result == '0-1' ? '0 - 1' : (draw ? '½ - ½' : ''));
     _text(c, score, Offset(W / 2, 1120), size: 110, ax: 0, ay: 0, alpha: e2, color: T.accent2, shadows: _glow(T.accent2, 30));
-    if (src.reason == 'timeout' || src.reason == 'resign') {
-      _text(c, src.reason == 'timeout' ? 'WON ON TIME' : 'OPPONENT RESIGNED', const Offset(W / 2, 1210), size: 38, ls: 5, ax: 0, ay: 0, alpha: e2 * 0.7);
+    if (winner.isNotEmpty && (_byTime || _byResign)) {
+      _text(c, _byTime ? 'WON ON TIME' : 'OPPONENT RESIGNED', const Offset(W / 2, 1210), size: 38, ls: 5, ax: 0, ay: 0, alpha: e2 * 0.7);
     }
     if (src.accWhite != null && src.accBlack != null) {
       _text(c, 'ACCURACY  ${src.white.toUpperCase()} ${src.accWhite!.toStringAsFixed(0)}%   ·   ${src.black.toUpperCase()} ${src.accBlack!.toStringAsFixed(0)}%', const Offset(W / 2, 1290), size: 34, ls: 2, ax: 0, ay: 0, alpha: e2 * 0.85, maxW: 980);
@@ -1099,7 +1124,7 @@ class ReelPainter extends CustomPainter {
     final big = cp.abs() >= 9000;
     final whiteAhead = cp >= 0;
     final atTop = o.flipped ? whiteAhead : !whiteAhead;
-    _text(c, big ? 'M' : (cp.abs() / 100).toStringAsFixed(1), Offset(x + w / 2, atTop ? rby + 20 : rby + rbs - 20), size: 17, w: FontWeight.w800, color: whiteAhead ? _ink : const Color(0xFFEAEAE4), ax: 0, ay: 0, font: 'Poppins');
+    _text(c, big ? 'M' : (cp.abs() / 100).toStringAsFixed(1), Offset(x + w / 2, atTop ? rby + 20 : rby + rbs - 20), size: 17, w: FontWeight.w800, color: whiteAhead ? _ink : const Color(0xFFEAEAE4), ax: 0, ay: 0, font: 'Poppins', maxW: w);
   }
 
   void _paintReview(Canvas canvas, Size size, double t) {
@@ -1243,14 +1268,16 @@ class ReelPainter extends CustomPainter {
           counts[col][cl[i]] = (counts[col][cl[i]] ?? 0) + 1;
         }
         for (var col = 0; col < 2; col++) {
-          var y = 1356.0;
           final x0 = col == 0 ? rbx : rbx + 459;
+          var slot = 0;
           for (final key in _statOrder) {
             final cnt = counts[col][key] ?? 0;
             if (cnt == 0) continue;
-            c.drawCircle(Offset(x0 + 5, y), 5.5, Paint()..color = _classColor[key]!);
-            _text(c, '$cnt $key', Offset(x0 + 20, y), size: 22, ax: -1, ay: 0, color: _ink, font: 'Poppins');
-            y += 27;
+            // up to 9 entries as 3 columns x 3 rows (y 1360..1424), so they never run into the graph at y 1453
+            final cx = x0 + (slot % 3) * 153.0, cy2 = 1362.0 + (slot ~/ 3) * 30.0;
+            c.drawCircle(Offset(cx + 5, cy2), 5, Paint()..color = _classColor[key]!);
+            _text(c, '$cnt $key', Offset(cx + 17, cy2), size: 20, ax: -1, ay: 0, color: _ink, font: 'Poppins', maxW: 132);
+            slot++;
           }
         }
       }
@@ -1270,10 +1297,14 @@ class ReelPainter extends CustomPainter {
       final e = _outCubic(tt / 0.45);
       final head = _headline();
       final score = src.result == '1-0' ? '1–0' : (src.result == '0-1' ? '0–1' : (src.result == '1/2-1/2' ? '½–½' : ''));
-      final who = winnerCol == -1 ? 'DRAW' : '${nameOf(winnerCol)} WINS';
+      final who = winnerCol == -1 ? '' : '${nameOf(winnerCol)} WINS';
       c.drawRect(Rect.fromLTWH(0, -64 + 64 * e, W, 64), Paint()..color = const Color(0xFF4A4A46));
-      _text(c, '$score $head! $who'.trim(), Offset(W / 2, -32 + 64 * e), size: 26, ls: 1.5, ax: 0, ay: 0, color: Colors.white, font: 'Poppins', maxW: 1000);
+      _text(c, '$score $head${who.isEmpty ? '' : '! $who'}'.trim(), Offset(W / 2, -32 + 64 * e), size: 26, ls: 1.5, ax: 0, ay: 0, color: Colors.white, font: 'Poppins', maxW: 1000);
     }
+
+    // ---- pop-up captions and the "find the move" quiz (free band above the player names)
+    if (o.captions) _captions(c, t, cy: 118);
+    _quiz(c, t, (tl.startTurn + doneCount) % 2, cy: 118, boardCy: rby + rbs / 2);
 
     // ---- cinematic intro on top, fading into the cream interface
     if (t < tl.introLen) _cinematicIntro(c, t);

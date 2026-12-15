@@ -78,6 +78,9 @@ class GameService {
   static final GameService instance = GameService._();
   GameService._();
 
+  /// Called for every finished game of the signed-in player that this phone learns about (set by OnlineGameRecorder).
+  static void Function(OnlineGame g)? onFinished;
+
   FirebaseDatabase get db => FirebaseDatabase.instance;
   String get uid {
     final u = FirebaseAuth.instance.currentUser?.uid;
@@ -370,9 +373,12 @@ class GameService {
     for (var i = 0; i < ids.length; i++) {
       final g = games[i];
       final keep = g != null && g.isPlayer(me) && (g.active || (g.endedOnTime && g.lastMoveAt > week));
+      if (g != null && g.finished && g.isPlayer(me)) onFinished?.call(g);
       if (keep) {
         out.add(g);
       } else if (g == null || g.over) {
+        // keep the game in the history on this phone before forgetting it
+        if (g != null && g.finished && g.isPlayer(me)) onFinished?.call(g);
         db.ref('userGames/$me/${ids[i]}').remove().catchError((_) {});
       }
     }

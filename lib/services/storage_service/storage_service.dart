@@ -32,7 +32,14 @@ class StorageService {
     try {
       final s = _p.getString('history');
       if (s == null) return [];
-      return (jsonDecode(s) as List).map((e) => GameRecord.fromJson(e)).toList();
+      final out = <GameRecord>[];
+      for (final e in (jsonDecode(s) as List)) {
+        // One damaged / incomplete record (for example from an older app version) must not hide the whole history.
+        try {
+          out.add(GameRecord.fromJson(Map<String, dynamic>.from(e as Map)));
+        } catch (_) {}
+      }
+      return out;
     } catch (_) {
       return [];
     }

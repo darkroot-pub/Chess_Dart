@@ -12,6 +12,7 @@ import '../../services/stockfish_service/analysis_service.dart';
 import '../../widgets/cards/analysis_waiting.dart';
 import '../../widgets/cards/common.dart';
 import '../../widgets/chessboard/chess_board.dart';
+import '../../widgets/chessboard/move_review_viewer.dart';
 
 String fmtEval(int cp) {
   if (cp.abs() >= 9000) return '${cp > 0 ? '' : '-'}M${((10000 - cp.abs()) / 10).round()}';
@@ -91,13 +92,39 @@ class _ReviewScreenState extends State<ReviewScreen> {
       body = _body(an!, s, app);
     } else if (j != null && j.active) {
       body = AnalysisWaiting(job: j, onBackground: () => Navigator.of(context).maybePop(), onStop: () { jobs.cancel(j.id); Navigator.of(context).maybePop(); });
-    } else {
-      body = EmptyState(
+    } else if (widget.record.ucis.isEmpty) {
+      body = const EmptyState(
         icon: Icons.memory,
-        title: j?.state == JobState.cancelled ? 'Analysis stopped' : 'Analysis unavailable',
-        message: widget.record.ucis.isEmpty ? 'This game has no moves to analyse.' : (j?.error ?? 'The analysis was stopped before it finished.'),
-        action: widget.record.ucis.isEmpty ? null : ElevatedButton(onPressed: _retry, child: const Text('Try again')),
+        title: 'Analysis unavailable',
+        message: 'This game has no moves to analyse.',
       );
+    } else {
+      // No engine analysis (engine pack not installed, stopped or failed): the game itself is still saved on this
+      // phone, so show the board with every move and the usual controls, and offer the analysis as an extra.
+      final rec = widget.record;
+      body = ListView(padding: const EdgeInsets.all(12), children: [
+        Text('${rec.white} vs ${rec.black} · ${rec.result == '1/2-1/2' ? '½–½' : rec.result}${rec.reason.isEmpty ? '' : ' · ${rec.reason}'}', textAlign: TextAlign.center, style: const TextStyle(color: C.text2, fontWeight: FontWeight.w700)),
+        const SizedBox(height: 10),
+        MoveReviewViewer(
+          startFen: rec.startFen,
+          ucis: rec.ucis,
+          pieceSet: s.pieceSet,
+          theme: app.boardTheme,
+          flipped: rec.userColor == kBlack,
+        ),
+        const SizedBox(height: 12),
+        Container(
+          padding: const EdgeInsets.all(12),
+          decoration: cardDeco(radius: 14),
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text(j?.state == JobState.cancelled ? 'Analysis stopped' : 'Move analysis is not available', style: const TextStyle(fontWeight: FontWeight.w800)),
+            const SizedBox(height: 4),
+            Text(j?.error ?? 'The analysis was stopped before it finished.', style: const TextStyle(color: C.text2, fontSize: 12.5)),
+            const SizedBox(height: 8),
+            Align(alignment: Alignment.centerLeft, child: OutlinedButton.icon(onPressed: _retry, icon: const Icon(Icons.refresh), label: const Text('Analyse this game'))),
+          ]),
+        ),
+      ]);
     }
     return Scaffold(
       appBar: AppBar(

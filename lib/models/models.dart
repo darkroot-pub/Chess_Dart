@@ -79,9 +79,15 @@ class GameRecord {
         'id': id, 'date': date, 'white': white, 'black': black, 'result': result, 'reason': reason,
         'mode': mode, 'pgn': pgn, 'startFen': startFen, 'userColor': userColor, 'ratingDelta': ratingDelta, 'ucis': ucis,
       };
+  static const String _startFen = 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1';
   static GameRecord fromJson(Map<String, dynamic> j) => GameRecord(
-        id: j['id'], date: j['date'], white: j['white'], black: j['black'], result: j['result'],
-        reason: j['reason'] ?? '', mode: j['mode'] ?? '', pgn: j['pgn'] ?? '', startFen: j['startFen'],
+        id: j['id'] as String, // a record without an id is skipped by the callers
+        date: (j['date'] as String?) ?? DateTime.fromMillisecondsSinceEpoch(0).toIso8601String(),
+        white: (j['white'] as String?) ?? 'White',
+        black: (j['black'] as String?) ?? 'Black',
+        result: (j['result'] as String?) ?? '*',
+        reason: j['reason'] ?? '', mode: j['mode'] ?? '', pgn: j['pgn'] ?? '',
+        startFen: (j['startFen'] as String?) ?? _startFen,
         userColor: j['userColor'] ?? 0, ratingDelta: j['ratingDelta'] ?? 0,
         ucis: List<String>.from(j['ucis'] ?? []),
       );

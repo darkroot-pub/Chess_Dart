@@ -41,6 +41,10 @@ class _ReelStudioScreenState extends State<ReelStudioScreen> with SingleTickerPr
   final title = TextEditingController(), handle = TextEditingController(), hook = TextEditingController();
   final Map<String, ui.Image> thumbs = {};
 
+  bool defaultsBusy = false;
+  int _musicGen = 0;
+  // Bump when assets/reel/intro_music.mp3 or intro_video.mp4 change: the copies / frames cached on the phone use it.
+  static const _assetRev = 1;
   bool atlasReady = false, musicBusy = false, playing = false, exporting = false, analysing = false, cancelAnalysis = false;
   bool usingBundledMusic = false, usingBundledIntro = false;
   static const _kPrefMusicMode = 'music_mode'; // bundled | custom | template
@@ -74,7 +78,6 @@ class _ReelStudioScreenState extends State<ReelStudioScreen> with SingleTickerPr
       }
     });
     _loadVisuals();
-    _prepareMusic();
   }
 
   @override
@@ -201,10 +204,19 @@ class _ReelStudioScreenState extends State<ReelStudioScreen> with SingleTickerPr
 
   Future<void> _applyBundledMusic({bool rebuild = true, bool save = false}) async {
     try {
-      final path = await _assetToFile(_bundledMusicAsset, 'darkchess_intro_music.mp3');
-      final len = await ReelDevice.audioSeconds(path);
-      final probe = await ReelDevice.decodeAudio(path, 0, math.min(45.0, len > 10 ? len : 30.0));
-      final bpm = await estimateTempo(probe);
+      final path = await _assetToFile(_bundledMusicAsset, 'darkchess_intro_music_r$_assetRev.mp3');
+      // length and tempo of the bundled song never change: work them out once and remember them
+      final p = await _prefs;
+      var len = p.getDouble('bundled_music_len_r$_assetRev') ?? 0;
+      var bpm = p.getDouble('bundled_music_bpm_r$_assetRev') ?? 0;
+      if (len <= 0 || bpm <= 0) {
+        len = await ReelDevice.audioSeconds(path);
+        final probe = await ReelDevice.decodeAudio(path, 0, math.min(45.0, len > 10 ? len : 30.0));
+        bpm = await estimateTempo(probe);
+        await p.setDouble('bundled_music_len_r$_assetRev', len);
+        await p.setDouble('bundled_music_bpm_r$_assetRev', bpm);
+      }
+      if (!mounted) return;
       o.customMusicPath = path;
       o.customMusicName = 'DarkChess Intro Music (bundled)';
       o.customMusicLength = len;
@@ -220,11 +232,31 @@ class _ReelStudioScreenState extends State<ReelStudioScreen> with SingleTickerPr
     }
   }
 
-  Future<void> _applyBundledIntro({bool save = false}) async {
+  /// Three frames of the bundled intro video. Cut out once, then read back from the cache folder.
+  Future<List<Uint8List>> _bundledIntroFrames() async {
+    final dir = await getTemporaryDirectory();
+    final files = [for (var i = 0; i < 3; i++) File('${dir.path}/darkchess_intro_frame_r${_assetRev}_$i.jpg')];
+    var cached = true;
+    for (final f in files) {
+      if (!await f.exists() || await f.length() == 0) cached = false;
+    }
+    if (cached) return [for (final f in files) await f.readAsBytes()];
+    final path = await _assetToFile(_bundledIntroVideoAsset, 'darkchess_intro_video_r$_assetRev.mp4');
+    final frames = await ReelDevice.videoFrames(path, count: 3);
+    if (frames.length == 3) {
+      for (var i = 0; i < 3; i++) {
+        try {
+          await files[i].writeAsBytes(frames[i], flush: true);
+        } catch (_) {}
+      }
+    }
+    return frames;
+  }
+
+  Future<void> _applyBundledIntro({bool rebuild = true, bool save = false}) async {
     try {
-      final path = await _assetToFile(_bundledIntroVideoAsset, 'darkchess_intro_video.mp4');
-      final frames = await ReelDevice.videoFrames(path, count: 3);
-      if (frames.isEmpty) return;
+      final frames = await _bundledIntroFrames();
+      if (frames.isEmpty || !mounted) return;
       await assets.setCustomScenes(frames);
       o.cinematic = true;
       usingBundledIntro = true;
@@ -233,36 +265,55 @@ class _ReelStudioScreenState extends State<ReelStudioScreen> with SingleTickerPr
       _lastIntroImagePaths = null;
       if (mounted) setState(() {});
       if (save) await _saveReelPrefs();
-      _rebuild();
+      if (rebuild) _rebuild();
     } catch (e) {
       // Optional bundled intro.
       if (mounted) setState(() => error = 'Could not load bundled intro video: $e');
     }
   }
 
+  /// First load: pieces + images (fast), so the preview is usable at once. The saved / bundled intro and music are
+  /// then applied in the background in ONE pass (a single new timeline and a single music render).
   Future<void> _loadVisuals() async {
     try {
       await Future.wait([atlas.load(o.pieceSet), assets.load()]);
-      // Restore user's last choice; fall back to bundled defaults.
+      if (!mounted) return;
+      setState(() => atlasReady = true);
+      _renderThumbs();
+    } catch (e) {
+      if (mounted) setState(() => error = 'Could not load the pictures: $e');
+      return;
+    }
+    await _applyDefaults();
+  }
+
+  Future<void> _applyDefaults() async {
+    if (mounted) setState(() => defaultsBusy = true);
+    try {
       final p = await _prefs;
       final savedIntroMode = p.getString(_kPrefIntroMode);
       final savedMusicMode = p.getString(_kPrefMusicMode);
       await _restoreReelPrefs();
-      final hasCustomIntro = assets.customScenes;
-      final hasCustomMusic = o.customMusicPath != null;
-      if (!hasCustomIntro && savedIntroMode != 'builtin') {
-        await _applyBundledIntro();
-      }
-      if (!hasCustomMusic && savedMusicMode != 'template') {
-        await _applyBundledMusic(rebuild: true);
-      } else {
-        _rebuild();
-      }
-      if (mounted) setState(() => atlasReady = true);
-      _renderThumbs();
+      if (!mounted) return;
+      if (!assets.customScenes && savedIntroMode != 'builtin') await _applyBundledIntro(rebuild: false);
+      if (!mounted) return;
+      if (o.customMusicPath == null && savedMusicMode != 'template') await _applyBundledMusic(rebuild: false);
+    } catch (_) {}
+    if (!mounted) return;
+    setState(() => defaultsBusy = false);
+    _rebuild();
+  }
+
+  /// Only the pieces change (new template or piece set): nothing else is loaded again.
+  Future<void> _reloadAtlas() async {
+    try {
+      await atlas.load(o.pieceSet);
     } catch (e) {
-      if (mounted) setState(() => error = 'Could not load the pictures: $e');
+      if (mounted) setState(() => error = 'Could not load the pieces: $e');
     }
+    if (!mounted) return;
+    setState(() => atlasReady = true);
+    _renderThumbs();
   }
 
   /// Small live previews of every template, drawn with the real painter at a mid-game moment.
@@ -290,6 +341,7 @@ class _ReelStudioScreenState extends State<ReelStudioScreen> with SingleTickerPr
 
   /// New timeline (and music of the right length) after the template, music or pace changed.
   void _rebuild() {
+    if (!mounted) return;
     if (playing) _pause();
     tl = ReelTimeline.build(src, o);
     ctrl.duration = Duration(milliseconds: (tl.total * 1000).round());
@@ -300,21 +352,28 @@ class _ReelStudioScreenState extends State<ReelStudioScreen> with SingleTickerPr
   String _keyNow() => '${o.music.index}|${o.sfx.index}|${o.sfxLevel}|${o.customMusicPath}|${o.customMusicStart}|${tl.total.toStringAsFixed(3)}|${tl.moves.length}|${tl.movesStart.toStringAsFixed(3)}|${tl.captions.length}|${tl.quizStart}';
 
   Future<void> _prepareMusic() async {
+    if (!mounted) return;
     final key = _keyNow();
-    if (key == _wavKey) return;
+    final gen = ++_musicGen; // only the newest run may change the state; older runs just stop
+    if (key == _wavKey) {
+      if (musicBusy) setState(() => musicBusy = false);
+      return;
+    }
     setState(() => musicBusy = true);
     try {
       Uint8List? custom;
       if (o.customMusicPath != null) custom = await ReelDevice.decodeAudio(o.customMusicPath!, o.customMusicStart, tl.total);
+      if (!mounted || gen != _musicGen) return;
       final pcm = await MusicSynth.render(o.music, tl.total, tl.movesStart, tl.sfx, o.sfx, custom, o.sfxLevel);
+      if (!mounted || gen != _musicGen) return;
       final path = await ReelExporter.writeWav(pcm);
-      if (!mounted || key != _keyNow()) return;
+      if (!mounted || gen != _musicGen) return;
       wavPath = path;
       _wavKey = key;
     } catch (e) {
-      if (mounted) error = 'Music preview failed: $e';
+      if (mounted && gen == _musicGen) error = 'Music preview failed: $e';
     }
-    if (mounted) setState(() => musicBusy = false);
+    if (mounted && gen == _musicGen) setState(() => musicBusy = false);
   }
 
   Future<void> _play() async {
@@ -533,7 +592,7 @@ class _ReelStudioScreenState extends State<ReelStudioScreen> with SingleTickerPr
                       _applyTemplateDefaults();
                       atlasReady = false;
                       _rebuild();
-                      _loadVisuals();
+                      _reloadAtlas();
                     },
               child: SizedBox(
                 width: 112,
@@ -571,7 +630,7 @@ class _ReelStudioScreenState extends State<ReelStudioScreen> with SingleTickerPr
               : Row(children: [
                   Expanded(child: _chips<int>(const [0, 1], quality, (q) => q == 0 ? '720p' : '1080p', (q) => setState(() => quality = q))),
                   const SizedBox(width: 8),
-                  FilledButton.icon(onPressed: atlasReady && !analysing ? _export : null, icon: const Icon(Icons.movie_creation_outlined), label: const Text('Create video')),
+                  FilledButton.icon(onPressed: atlasReady && !analysing && !defaultsBusy ? _export : null, icon: const Icon(Icons.movie_creation_outlined), label: const Text('Create video')),
                 ]),
         ),
       ),
@@ -612,6 +671,7 @@ class _ReelStudioScreenState extends State<ReelStudioScreen> with SingleTickerPr
             Text(_mmss(tl.total), style: const TextStyle(color: C.text2, fontSize: 12)),
           ]),
         ),
+        if (defaultsBusy) const Padding(padding: EdgeInsets.only(bottom: 4), child: Row(children: [SizedBox(width: 14, height: 14, child: CircularProgressIndicator(strokeWidth: 2)), SizedBox(width: 8), Text('Loading your intro and music...', style: TextStyle(color: C.text2, fontSize: 12.5))])),
         if (musicBusy) const Row(children: [SizedBox(width: 14, height: 14, child: CircularProgressIndicator(strokeWidth: 2)), SizedBox(width: 8), Text('Making the music...', style: TextStyle(color: C.text2, fontSize: 12.5))]),
         if (error != null) Padding(padding: const EdgeInsets.only(top: 8), child: Text(error!, style: const TextStyle(color: C.error))),
         if (done != null)
@@ -673,7 +733,7 @@ class _ReelStudioScreenState extends State<ReelStudioScreen> with SingleTickerPr
           _label('Headline font'),
           _chips<String>(kReelFonts, o.titleFont ?? o.template.titleFont, (f) => kReelFontNames[f] ?? f, (f) => setState(() => o.titleFont = f)),
           _label('Pieces (${kReelPieceSets.length} sets)'),
-          _chips<String>(kReelPieceSets, o.pieceSet, (s) => s, (s) { o.pieceSet = s; atlasReady = false; setState(() {}); _loadVisuals(); }),
+          _chips<String>(kReelPieceSets, o.pieceSet, (s) => s, (s) { o.pieceSet = s; atlasReady = false; setState(() {}); _reloadAtlas(); }),
           _label('Piece colours'),
           _chips<PieceLook>(PieceLook.values, o.look, (l) => l.label, (l) => setState(() => o.look = l)),
           _switch('Black on top (flip the board)', o.flipped, (v) => setState(() => o.flipped = v)),

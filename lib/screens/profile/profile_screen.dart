@@ -12,7 +12,6 @@ import '../download/engine_download_screen.dart';
 import '../../widgets/cards/common.dart';
 import '../../widgets/cards/ui_kit.dart';
 import '../leaderboard/leaderboard_screen.dart';
-import '../multiplayer/online_game_screen.dart';
 import '../review/import_pgn_screen.dart';
 import '../review/review_screen.dart';
 import '../settings/settings_screen.dart';
@@ -262,7 +261,9 @@ class ProfileScreen extends StatelessWidget {
                   onTap: g.ucis.isEmpty
                       ? null
                       : () => Navigator.of(context).push(MaterialPageRoute(
-                            builder: (_) => g.mode == 'online' ? OnlineGameScreen(gameId: g.id) : ReviewScreen(record: g),
+                            // Every finished game (online ones too) is opened from the copy saved on this phone, so it works
+                            // offline. The live OnlineGameScreen needs the network and is not used for history.
+                            builder: (_) => ReviewScreen(record: g),
                           )),
                   child: Container(
                     padding: const EdgeInsets.all(12),

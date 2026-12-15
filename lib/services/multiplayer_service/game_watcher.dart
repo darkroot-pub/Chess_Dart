@@ -94,6 +94,7 @@ class GameWatcher {
     _seen[g.id] = _Seen(g.n, g.resumes, g.resumeBy);
     final ns = NotificationService.instance;
     final myColor = g.white == me ? 'w' : 'b';
+    if (g.finished) GameService.onFinished?.call(g); // saved to the history on this phone (once per game id)
 
     // your move
     if (prev != null && g.active && g.n > prev.n && g.turn == myColor && !GameService.viewing.contains(g.id)) {

@@ -159,7 +159,15 @@ class ReelTimeline {
     final caps = <ReelCaption>[];
     bool free(double at) => caps.every((c) => (c.time - at).abs() >= 1.3);
     void add(double at, String text, String kind, [double dur = 1.2]) {
-      if (caps.length < 12 && free(at)) caps.add(ReelCaption(at, dur, text, kind));
+      var d = dur;
+      final qs = quizStart, qe = quizEnd;
+      if (qs != null && qe != null) {
+        // the "find the move" banner uses the same place on screen: no caption during it, and none running into it
+        if (at > qs - 0.9 && at < qe) return;
+        if (at < qs) d = math.min(d, qs - at);
+      }
+      if (d < 0.5) return;
+      if (caps.length < 12 && free(at)) caps.add(ReelCaption(at, d, text, kind));
     }
     for (final m in moves) {
       switch (m.cls) {
@@ -201,7 +209,7 @@ class ReelTimeline {
       if (o.quiz) {
         hook = 'CAN YOU FIND THE WINNING MOVE?';
       } else if (n > 0 && moves.last.mate) {
-        hook = 'CHECKMATE IN ${(n + 1) ~/ 2} MOVES';
+        hook = (n + 1) ~/ 2 == 1 ? 'CHECKMATE IN 1 MOVE' : 'CHECKMATE IN ${(n + 1) ~/ 2} MOVES';
       } else if (moves.any((m) => m.captured != 0 && pieceType(m.captured) == kQ && m.number <= 15)) {
         hook = 'THE QUEEN FALLS BY MOVE ${moves.firstWhere((m) => m.captured != 0 && pieceType(m.captured) == kQ).number}';
       } else if (s.result == '1/2-1/2') {
